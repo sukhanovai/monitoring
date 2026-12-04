@@ -1,6 +1,6 @@
 """
 /scripts/setup_matrix_bot.py
-Server Monitoring System v9.0.2
+Server Monitoring System v9.0.3
 Утилита первичной настройки Matrix-бота для уведомлений.
 """
 

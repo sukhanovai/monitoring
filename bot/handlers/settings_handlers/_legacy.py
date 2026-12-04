@@ -1,11 +1,11 @@
 """
 /bot/handlers/settings_handlers.py
-Server Monitoring System v9.0.2
+Server Monitoring System v9.0.3
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Handlers for managing settings via a bot
 Система мониторинга серверов
-Версия: 9.0.2
+Версия: 9.0.3
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Обработчики для управления настройками через бота
@@ -1538,7 +1538,10 @@ def _validate_processing_rule(data: dict) -> list[str]:
             if any(col is None for col in columns) or len(columns) < columns_count:
                 missing.append(f"колонки данных (файл {idx + 1})")
             names = variant.get("output_names", [])
-            if len(names) < columns_count or any(not name for name in names):
+            if variant.get("merge_data_columns"):
+                if not names or not names[0]:
+                    missing.append(f"имя общего файла (файл {idx + 1})")
+            elif len(names) < columns_count or any(not name for name in names):
                 missing.append(f"имена файлов (файл {idx + 1})")
             if not variant.get("output_format"):
                 missing.append(f"формат файла (файл {idx + 1})")

@@ -1,11 +1,11 @@
 """
 /bot/handlers/settings_handlers/callback_dispatcher.py
-Server Monitoring System v9.0.2
+Server Monitoring System v9.0.3
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Главный диспатчер callback-кнопок настроек (PR11 серии оптимизации).
 Система мониторинга серверов
-Версия: 9.0.2
+Версия: 9.0.3
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Выделено из bot/handlers/settings_handlers/_legacy.py. Имя
@@ -428,6 +428,14 @@ def settings_callback_handler(update, context):
             action = parts[1] if len(parts) > 1 else ""
             variant_index = int(parts[2]) if len(parts) > 2 else 0
             if action == "menu":
+                show_supplier_stock_processing_columns_menu(update, context, variant_index)
+            elif action == "merge":
+                data = context.user_data.get("supplier_stock_processing_rule_data", {})
+                variant = _ensure_processing_variant(data, variant_index)
+                variant["merge_data_columns"] = not variant.get("merge_data_columns", False)
+                context.user_data["supplier_stock_processing_rule_data"] = data
+                context.user_data["supplier_stock_processing_rule_dirty"] = True
+                _persist_processing_rule_data(context)
                 show_supplier_stock_processing_columns_menu(update, context, variant_index)
             elif action == "toggle_article_filter":
                 data = context.user_data.get("supplier_stock_processing_rule_data", {})
