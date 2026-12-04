@@ -1,3 +1,9 @@
+## [9.0.3] - 2026-12-04
+
+### Added
+- RU: В настройках обработки остатков поставщика в Telegram можно объединить несколько исходных колонок количества в один файл. Для каждого артикула выгружается одна строка с суммарным количеством. По умолчанию каждая исходная колонка выгружается в отдельный файл.
+- EN: Supplier stock processing settings in Telegram can combine multiple source quantity columns into one file. Each item code is exported as one row with its total quantity. By default, each source column is exported to a separate file.
+
 ## [9.0.2] - 2026-11-21
 
 ### Fixed

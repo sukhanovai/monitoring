@@ -1,12 +1,12 @@
 """
 /bot/handlers/settings_handlers/supplier_stock.py
-Server Monitoring System v9.0.2
+Server Monitoring System v9.0.3
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Supplier stock UI handlers extracted from
 bot/handlers/settings_handlers/_legacy.py (PR7b серии оптимизации).
 Система мониторинга серверов
-Версия: 9.0.2
+Версия: 9.0.3
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Самодостаточный блок UI Telegram-бота для настроек supplier-stock
@@ -1654,6 +1654,7 @@ def show_supplier_stock_processing_variant_menu(update, context, variant_index: 
     )
     if data_columns_count:
         _sync_variant_columns(variant, data_columns_count)
+    merge_data_columns = variant.get("merge_data_columns", False)
     output_format = variant.get("output_format") or "не задано"
     orc = variant.get("orc", {})
     orc_enabled = orc.get("enabled", False)
@@ -1699,7 +1700,11 @@ def show_supplier_stock_processing_variant_menu(update, context, variant_index: 
                 )
                 if name_value:
                     output_label = f"{orc_output_index}. {_escape_pattern_text(name_value)}"
-            message += f"\n• Файл источника (выход): `{output_label}`"
+            if merge_data_columns and 1 <= orc_output_index <= data_columns_count:
+                column = variant["data_columns"][orc_output_index - 1]
+                message += f"\n• Исходная колонка для отбора строк ОРК: `{column or 'не задано'}`"
+            else:
+                message += f"\n• Файл источника (выход): `{output_label}`"
 
     keyboard = [
         [InlineKeyboardButton("— Настройки файла —", callback_data="supplier_stock_noop")],
@@ -1768,13 +1773,14 @@ def show_supplier_stock_processing_variant_menu(update, context, variant_index: 
         keyboard.append(
             [InlineKeyboardButton("— Имена файлов —", callback_data="supplier_stock_noop")]
         )
-        for idx in range(data_columns_count):
+        for idx in range(1 if merge_data_columns else data_columns_count):
             names = variant.get("output_names", [])
             name_value = names[idx] if idx < len(names) else "не задано"
+            label = "Имя общего файла" if merge_data_columns else f"Имя файла {idx + 1}"
             keyboard.append(
                 [
                     InlineKeyboardButton(
-                        f"📄 Имя файла {idx + 1}: {name_value or 'не задано'}",
+                        f"📄 {label}: {name_value or 'не задано'}",
                         callback_data=f"supplier_stock_processing_variant|field|{variant_index}|output_name|{idx}",
                     )
                 ]
@@ -1858,6 +1864,8 @@ def show_supplier_stock_processing_columns_menu(update, context, variant_index: 
     columns = variant.get("data_columns", [])
     names = variant.get("output_names", [])
     column_filters = variant.get("use_article_filter_columns", [])
+    merge_data_columns = variant.get("merge_data_columns", False)
+    output_mode = "Один общий файл" if merge_data_columns else "Отдельный файл на колонку"
 
     use_article_filter = variant.get("use_article_filter")
     if use_article_filter is None:
@@ -1866,17 +1874,20 @@ def show_supplier_stock_processing_columns_menu(update, context, variant_index: 
     message_lines = [
         "📊 *Колонки с данными*\n",
         f"Количество колонок: `{data_columns_count or 0}`",
+        f"Выгрузка: *{output_mode}*",
         f"Использовать условия отбора артикулов: `{filter_text}`",
     ]
+    if merge_data_columns:
+        message_lines.append("Количество из всех колонок суммируется по каждому артикулу.")
     for idx in range(data_columns_count or 0):
         col_value = columns[idx] if idx < len(columns) else "не задано"
         name_value = names[idx] if idx < len(names) else "не задано"
         filter_enabled = column_filters[idx] if idx < len(column_filters) else True
         filter_text_line = "да" if filter_enabled else "нет"
-        message_lines.append(
-            f"{idx + 1}. Колонка: `{col_value or 'не задано'}` → файл: `{_escape_pattern_text(name_value)}`"
-            f" (фильтр: `{filter_text_line}`)"
-        )
+        line = f"{idx + 1}. Колонка: `{col_value or 'не задано'}`"
+        if not merge_data_columns:
+            line += f" → файл: `{_escape_pattern_text(name_value)}`"
+        message_lines.append(f"{line} (фильтр: `{filter_text_line}`)")
     message = "\n".join(message_lines)
 
     toggle_text = (
@@ -1886,6 +1897,12 @@ def show_supplier_stock_processing_columns_menu(update, context, variant_index: 
     )
     keyboard = [
         [InlineKeyboardButton("— Колонки с данными —", callback_data="supplier_stock_noop")],
+        [
+            InlineKeyboardButton(
+                "📄 Выгружать по отдельности" if merge_data_columns else "📄 Объединить в один файл",
+                callback_data=f"supplier_stock_processing_columns|merge|{variant_index}",
+            )
+        ],
         [
             InlineKeyboardButton(
                 toggle_text,
@@ -1932,12 +1949,13 @@ def show_supplier_stock_processing_columns_menu(update, context, variant_index: 
         keyboard.append(
             [InlineKeyboardButton("— Имена файлов —", callback_data="supplier_stock_noop")]
         )
-        for idx in range(data_columns_count):
+        for idx in range(1 if merge_data_columns else data_columns_count):
             name_value = names[idx] if idx < len(names) else "не задано"
+            label = "Имя общего файла" if merge_data_columns else f"Имя файла {idx + 1}"
             keyboard.append(
                 [
                     InlineKeyboardButton(
-                        f"📄 Имя файла {idx + 1}: {name_value or 'не задано'}",
+                        f"📄 {label}: {name_value or 'не задано'}",
                         callback_data=f"supplier_stock_processing_variant|field|{variant_index}|output_name|{idx}",
                     )
                 ]
@@ -1993,6 +2011,12 @@ def show_supplier_stock_processing_orc_menu(update, context, variant_index: int)
     if data_columns_count:
         _sync_variant_columns(variant, data_columns_count)
     output_names = variant.get("output_names", [])
+    merge_data_columns = variant.get("merge_data_columns", False)
+    orc_selection = (
+        "Исходная колонка для отбора строк ОРК"
+        if merge_data_columns
+        else "Файл источника (выход)"
+    )
 
     message_lines = [
         "📦 *Файл для ОРК*\n",
@@ -2009,7 +2033,10 @@ def show_supplier_stock_processing_orc_menu(update, context, variant_index: int)
         output_label = "не задано"
         if orc_output_index:
             output_label = f"№{orc_output_index}"
-            if orc_output_index <= data_columns_count:
+            if merge_data_columns and 1 <= orc_output_index <= data_columns_count:
+                column = variant["data_columns"][orc_output_index - 1]
+                output_label = f"Колонка {column or 'не задана'}"
+            elif orc_output_index <= data_columns_count:
                 name_value = (
                     output_names[orc_output_index - 1]
                     if orc_output_index - 1 < len(output_names)
@@ -2017,7 +2044,7 @@ def show_supplier_stock_processing_orc_menu(update, context, variant_index: int)
                 )
                 if name_value:
                     output_label = f"{orc_output_index}. {_escape_pattern_text(name_value)}"
-        message_lines.append(f"• Файл источника (выход): `{output_label}`")
+        message_lines.append(f"• {orc_selection}: `{output_label}`")
     message = "\n".join(message_lines)
 
     keyboard = [
@@ -2082,14 +2109,17 @@ def show_supplier_stock_processing_orc_menu(update, context, variant_index: int)
         keyboard.append(
             [
                 InlineKeyboardButton(
-                    "— Файл источника (выход) —", callback_data="supplier_stock_noop"
+                    f"— {orc_selection} —", callback_data="supplier_stock_noop"
                 )
             ]
         )
         for idx in range(1, data_columns_count + 1):
             name_value = output_names[idx - 1] if idx - 1 < len(output_names) else ""
             label = f"Выход {idx}"
-            if name_value:
+            if merge_data_columns:
+                column = variant["data_columns"][idx - 1]
+                label = f"{idx}. Колонка {column or 'не задана'}"
+            elif name_value:
                 label = f"{idx}. {name_value}"
             selected = "✅" if orc_output_index == idx else "📤"
             keyboard.append(

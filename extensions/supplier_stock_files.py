@@ -1,11 +1,11 @@
 """
 /extensions/supplier_stock_files.py
-Server Monitoring System v9.0.2
+Server Monitoring System v9.0.3
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Supplier stock files downloader
 Система мониторинга серверов
-Версия: 9.0.2
+Версия: 9.0.3
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Получение файлов остатков поставщиков
@@ -30,6 +30,7 @@ import tempfile
 import threading
 import zipfile
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from fnmatch import fnmatch
 from http import cookiejar
 from pathlib import Path, PureWindowsPath
@@ -2957,6 +2958,7 @@ def _process_variant(
         return {"status": "error", "error": "invalid_article_col"}
     data_columns = variant.get("data_columns", [])
     output_names = variant.get("output_names", [])
+    merge_data_columns = variant.get("merge_data_columns", False)
     output_format = (variant.get("output_format") or "csv").lower()
     article_filter = variant.get("article_filter") or ""
     extra_filter = variant.get("extra_filter") or ""
@@ -2992,7 +2994,10 @@ def _process_variant(
     input_index_value = input_index or 1
     orc_input_match = orc_input_index <= 0 or orc_input_index == input_index_value
 
-    if len(data_columns) != len(output_names):
+    if merge_data_columns and data_columns:
+        if not output_names or not output_names[0]:
+            return {"status": "error", "error": "missing_merged_output_name"}
+    elif len(data_columns) != len(output_names):
         return {"status": "error", "error": "columns_names_mismatch"}
 
     compiled_filter = None
@@ -3018,8 +3023,9 @@ def _process_variant(
 
     rows = table[data_row - 1 :] if data_row > 1 else table
     outputs: list[Dict[str, Any]] = []
-    orc_output_written = False
-    for idx, (column_index, output_name) in enumerate(zip(data_columns, output_names)):
+    output_count = min(len(data_columns), 1) if merge_data_columns else len(data_columns)
+    for output_index, output_name in enumerate(output_names[:output_count]):
+        column_indices = range(len(data_columns)) if merge_data_columns else (output_index,)
         input_template = str(rule.get("source_file") or "").strip() or None
         render_context = {
             "source_id": rule.get("source_id"),
@@ -3040,59 +3046,73 @@ def _process_variant(
             input_index,
         )
         items: list[list[str]] = []
+        quantities_by_article: dict[str, Decimal] = {}
         orc_items: list[list[str]] = []
         orc_active = (
             orc_enabled
             and orc_input_match
-            and not orc_output_written
-            and orc_output_index_effective
-            and idx + 1 == orc_output_index_effective
+            and orc_output_index_effective - 1 in column_indices
         )
-        use_filter_for_column = use_article_filter and (
-            use_article_filter_columns[idx] if idx < len(use_article_filter_columns) else True
-        )
-        for row in rows:
-            article_raw = _get_cell(row, article_col, preserve_whitespace=True)
-            article_source = article_raw
-            article_transformed = (
-                compiled_transform.sub(transform_replacement, article_source)
-                if compiled_transform
-                else article_source
+        for idx in column_indices:
+            column_index = data_columns[idx]
+            use_column_for_orc = orc_active and idx + 1 == orc_output_index_effective
+            use_filter_for_column = use_article_filter and (
+                use_article_filter_columns[idx] if idx < len(use_article_filter_columns) else True
             )
-            article_trimmed = article_transformed.strip()
-            if not article_trimmed:
-                continue
-            if (
-                compiled_filter
-                and use_filter_for_column
-                and not compiled_filter.search(article_trimmed)
-            ):
-                continue
-            if compiled_extra_filter:
-                extra_value = _get_cell(row, extra_filter_col, preserve_whitespace=True).strip()
-                if not compiled_extra_filter.search(extra_value):
-                    continue
-            quant_raw = _get_cell(row, column_index)
-            quant_value = _parse_quantity(quant_raw)
-            if quant_value is None:
-                continue
-            article_value = _apply_article_postfix(
-                f"{article_prefix}{article_transformed}", article_postfix
-            )
-            items.append([article_value, quant_value])
-            if orc_active:
-                orc_prefix = _normalize_spacing_tokens(orc_config.get("prefix", ""))
-                stor = orc_config.get("stor", "")
-                orc_column_index = orc_column if orc_column > 0 else column_index
-                orc_quant_raw = _get_cell(row, orc_column_index)
-                orc_quant_value = _parse_quantity(orc_quant_raw)
-                if orc_quant_value is None:
-                    continue
-                date_text = now.strftime(processing.get("date_format", "%Y-%m-%d %H:%M"))
-                orc_items.append(
-                    [f"{orc_prefix}{article_transformed}", stor, orc_quant_value, date_text]
+            for row in rows:
+                article_raw = _get_cell(row, article_col, preserve_whitespace=True)
+                article_source = article_raw
+                article_transformed = (
+                    compiled_transform.sub(transform_replacement, article_source)
+                    if compiled_transform
+                    else article_source
                 )
+                article_trimmed = article_transformed.strip()
+                if not article_trimmed:
+                    continue
+                if (
+                    compiled_filter
+                    and use_filter_for_column
+                    and not compiled_filter.search(article_trimmed)
+                ):
+                    continue
+                if compiled_extra_filter:
+                    extra_value = _get_cell(row, extra_filter_col, preserve_whitespace=True).strip()
+                    if not compiled_extra_filter.search(extra_value):
+                        continue
+                quant_raw = _get_cell(row, column_index)
+                quant_value = _parse_quantity(quant_raw)
+                if quant_value is None:
+                    continue
+                article_value = _apply_article_postfix(
+                    f"{article_prefix}{article_transformed}", article_postfix
+                )
+                if merge_data_columns:
+                    quantity = Decimal(quant_value)
+                    if quantity.is_finite():
+                        quantities_by_article[article_value] = (
+                            quantities_by_article.get(article_value, 0) + quantity
+                        )
+                else:
+                    items.append([article_value, quant_value])
+                if use_column_for_orc:
+                    orc_prefix = _normalize_spacing_tokens(orc_config.get("prefix", ""))
+                    stor = orc_config.get("stor", "")
+                    orc_column_index = orc_column if orc_column > 0 else column_index
+                    orc_quant_raw = _get_cell(row, orc_column_index)
+                    orc_quant_value = _parse_quantity(orc_quant_raw)
+                    if orc_quant_value is None:
+                        continue
+                    date_text = now.strftime(processing.get("date_format", "%Y-%m-%d %H:%M"))
+                    orc_items.append(
+                        [f"{orc_prefix}{article_transformed}", stor, orc_quant_value, date_text]
+                    )
 
+        if merge_data_columns:
+            items = [
+                [article, format(quantity.normalize(), "f")]
+                for article, quantity in quantities_by_article.items()
+            ]
         output_path = _resolve_output_path(file_path.parent, rendered_output_name, output_format)
         output_path = _write_output_file(output_path, output_format, ["Art.", "Quant."], items)
 
@@ -3122,7 +3142,6 @@ def _process_variant(
                 orc_items,
             )
             orc_output = str(orc_output_path)
-            orc_output_written = True
 
         outputs.append(
             {

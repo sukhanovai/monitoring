@@ -1,12 +1,12 @@
 """
 /core/monitor_parts/report.py
-Server Monitoring System v9.0.2
+Server Monitoring System v9.0.3
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Morning report assembly extracted from core/monitor_core.py
 (PR5 серии оптимизации).
 Система мониторинга серверов
-Версия: 9.0.2
+Версия: 9.0.3
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Сборка ежеутреннего сводного отчёта о доступности серверов и состоянии
