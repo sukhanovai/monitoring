@@ -1,11 +1,11 @@
 """
 /bot/handlers/settings_handlers/callback_dispatcher.py
-Server Monitoring System v9.0.3
+Server Monitoring System v9.0.4
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Главный диспатчер callback-кнопок настроек (PR11 серии оптимизации).
 Система мониторинга серверов
-Версия: 9.0.3
+Версия: 9.0.4
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Выделено из bot/handlers/settings_handlers/_legacy.py. Имя
@@ -266,7 +266,14 @@ def settings_callback_handler(update, context):
         elif data == "supplier_stock_mail":
             show_supplier_stock_mail_settings(update, context)
         elif data == "supplier_stock_reports":
+            if context.user_data.get("supplier_stock_edit") in (
+                "combined_time", "combined_directory"
+            ):
+                context.user_data.pop("supplier_stock_edit", None)
+                context.user_data.pop("supplier_stock_combined_directory", None)
             show_supplier_stock_reports(update, context, dash_filter="all", page=0)
+        elif data.startswith("supplier_stock_combined"):
+            handle_supplier_stock_combined_callback(update, context)
         elif data == "supplier_stock_reports_download":
             show_supplier_stock_reports(update, context, dash_filter="web", page=0)
         elif data == "supplier_stock_reports_mail":

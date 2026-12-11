@@ -1,11 +1,11 @@
 """
 /bot/menu/__init__.py
-Server Monitoring System v9.0.3
+Server Monitoring System v9.0.4
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Menu exports
 Система мониторинга серверов
-Версия: 9.0.3
+Версия: 9.0.4
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Экспорт функций меню
