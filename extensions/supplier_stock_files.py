@@ -1,11 +1,11 @@
 """
 /extensions/supplier_stock_files.py
-Server Monitoring System v9.0.4
+Server Monitoring System v9.0.5
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Supplier stock files downloader
 Система мониторинга серверов
-Версия: 9.0.4
+Версия: 9.0.5
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Получение файлов остатков поставщиков
@@ -1033,8 +1033,9 @@ def append_supplier_stock_report(entry: Dict[str, Any]) -> None:
         file.write(json.dumps(entry, ensure_ascii=False) + "\n")
 
 
-def _load_supplier_stock_reports() -> List[Dict[str, Any]]:
-    config = get_supplier_stock_config()
+def _load_supplier_stock_reports(config: Dict[str, Any] | None = None) -> List[Dict[str, Any]]:
+    if config is None:
+        config = get_supplier_stock_config()
     reports_file = Path(config["download"]["reports_file"])
     if not reports_file.exists():
         return []
@@ -2111,7 +2112,7 @@ def _ensure_combined_stock_table(db: sqlite3.Connection) -> None:
 
 def _remember_combined_stock(
     paths: list[Path], source_kind: str, source_id: str, input_index: int, now: datetime
-) -> None:
+) -> bool:
     rows = []
     matching_files = 0
     try:
@@ -2133,7 +2134,7 @@ def _remember_combined_stock(
                 if article.strip() and quantity:
                     rows.append([article, quantity])
         if not matching_files:
-            return
+            return False
         _ensure_parent(_COMBINED_STOCK_DB)
         with closing(sqlite3.connect(_COMBINED_STOCK_DB, timeout=30)) as db, db:
             _ensure_combined_stock_table(db)
@@ -2144,17 +2145,145 @@ def _remember_combined_stock(
                 WHERE excluded.processed_at >= stock.processed_at""",
                 (source_kind, str(source_id), input_index, now.isoformat(), json.dumps(rows)),
             )
+        return True
     except Exception:
         _logger.exception(
             "Не удалось сохранить строки для сводных остатков (%s, %s)", source_kind, source_id
         )
+        return False
+
+
+def _read_stock_file_from_smb(
+    directory: str, path: Path, target: Dict[str, Any], smbclient: str
+) -> bool:
+    parsed = _split_unc_path(directory)
+    if not parsed:
+        return False
+    server, share, subdir = parsed
+    remote = "/".join(filter(None, (subdir, path.name))).replace("/", "\\")
+    if any(char in f"{remote}{path}" for char in ('"', ";", "\r", "\n", "\0")):
+        return False
+    args = [smbclient, f"//{server}/{share}"]
+    auth_file = None
+    try:
+        if login := target.get("login"):
+            domain, user = _split_smb_login(login)
+            auth_file = _create_smbclient_auth_file(user or login, target.get("password"), domain)
+            args.extend(["-A", auth_file])
+        else:
+            args.append("-N")
+        args.extend(["-c", f'get "{remote}" "{path}"'])
+        result = subprocess.run(args, capture_output=True, timeout=30, check=False)
+        return (
+            result.returncode == 0
+            and b"NT_STATUS" not in (result.stdout + result.stderr)
+            and path.is_file()
+        )
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        _log_processing("Не удалось прочитать финальный файл %s в %s: %s", path.name, directory, exc)
+        return False
+    finally:
+        if auth_file:
+            Path(auth_file).unlink(missing_ok=True)
+
+
+def _find_report_stock_file(
+    item: Dict[str, Any], resources: list[Dict[str, Any]], smbclient: str | None, temp_dir: Path
+) -> Path | None:
+    file = Path(item["file"])
+    if file.suffix.lower() not in (".csv", ".xls", ".xlsx"):
+        return None
+    for target in item.get("targets", []):
+        directory = target.get("target")
+        if target.get("status") != "success" or not directory:
+            continue
+        published = Path(directory) / file.name
+        if published.is_file():
+            return published
+        if smbclient and os.name != "nt" and _is_unc_path(directory):
+            local_file = temp_dir / file.name
+            if _read_stock_file_from_smb(
+                directory, local_file, _combined_stock_target(resources, directory), smbclient
+            ):
+                return local_file
+            local_file.unlink(missing_ok=True)
+    return file if file.is_file() else None
+
+
+def _restore_combined_stock(
+    config: Dict[str, Any], source_names: dict[tuple[str, str], tuple[str, int]], temp_dir: Path
+) -> None:
+    missing = {
+        (kind, source_id, index)
+        for (kind, source_id), (_, count) in source_names.items()
+        for index in range(1, count + 1)
+    }
+    if not missing:
+        return
+    _ensure_parent(_COMBINED_STOCK_DB)
+    with closing(sqlite3.connect(_COMBINED_STOCK_DB, timeout=30)) as db:
+        _ensure_combined_stock_table(db)
+        missing.difference_update(db.execute("SELECT source_kind, source_id, input_index FROM stock"))
+    if not missing:
+        return
+
+    report_batches: dict[tuple[str, str, datetime], list[Dict[str, Any]]] = {}
+    missing_sources = {(kind, source_id) for kind, source_id, _ in missing}
+    for entry in _load_supplier_stock_reports(config):
+        source = (entry.get("source_kind"), str(entry.get("source_id")))
+        if source not in missing_sources or entry.get("status") != "success":
+            continue
+        timestamp = _parse_report_timestamp(entry)
+        if timestamp:
+            report_batches.setdefault((*source, timestamp), []).append(entry)
+
+    smbclient = _resolve_smbclient_path(config)
+    for (kind, source_id, timestamp), entries in sorted(
+        report_batches.items(), key=lambda pair: pair[0][2], reverse=True
+    ):
+        if not missing:
+            break
+        resources, _ = _resolve_transfer_targets(config, source_id, kind)
+        for index, entry in enumerate(entries, start=1):
+            key = (kind, source_id, index)
+            if key not in missing:
+                continue
+            processing = entry.get("processing") or {}
+            transfer = processing.get("transfer") or processing
+            items = [item for item in transfer.get("items", []) if item.get("file")]
+            final_items = [item for item in items if item.get("label") == "output"]
+            original = None
+            if not final_items:
+                final_items = [item for item in items if item.get("label") == "original"]
+                original = transfer.get("archive_path") or entry.get("path")
+            with tempfile.TemporaryDirectory(dir=temp_dir) as files_dir:
+                files = []
+                for number, item in enumerate(final_items):
+                    item_dir = Path(files_dir) / str(number)
+                    item_dir.mkdir()
+                    file = _find_report_stock_file(item, resources, smbclient, item_dir)
+                    if file is not None and file not in files:
+                        files.append(file)
+                if not files and original:
+                    file = _find_report_stock_file(
+                        {"file": original}, resources, smbclient, Path(files_dir)
+                    )
+                    if file is not None:
+                        files.append(file)
+                # A recovered file must never replace a snapshot created by live processing.
+                if files and _remember_combined_stock(files, kind, source_id, index, datetime.min):
+                    missing.remove(key)
+
+    if missing:
+        names = sorted({source_names[kind, source_id][0] for kind, source_id, _ in missing})
+        _log_processing("Сводные остатки поставщиков: нет финальных файлов для %s", ", ".join(names))
 
 
 def run_supplier_stock_combined_export() -> Dict[str, Any]:
     config = get_supplier_stock_config()
     directories = config["combined_export"]["directories"]
-    if not directories or not _COMBINED_STOCK_DB.is_file():
-        _log_processing("Сводные остатки поставщиков: нет исходных данных или каталогов выгрузки")
+    if not directories:
+        _log_processing("Сводные остатки поставщиков: не настроены каталоги выгрузки")
         return {"status": "skipped", "rows": 0, "targets": []}
 
     source_names = {}
@@ -2168,9 +2297,14 @@ def run_supplier_stock_combined_export() -> Dict[str, Any]:
                 count = int(source.get("expected_attachments") or 1) if kind == "mail" else 1
                 source_names[kind, str(source_id)] = (source.get("name") or source_id, count)
 
+    if not source_names:
+        _log_processing("Сводные остатки поставщиков: нет активных источников")
+        return {"status": "skipped", "rows": 0, "targets": []}
+
     row_count = 0
     has_snapshot = False
     with tempfile.TemporaryDirectory(prefix="supplier-stock-") as temp_dir:
+        _restore_combined_stock(config, source_names, Path(temp_dir))
         path = Path(temp_dir) / COMBINED_STOCK_FILENAME
         with (
             closing(sqlite3.connect(_COMBINED_STOCK_DB, timeout=30)) as db,

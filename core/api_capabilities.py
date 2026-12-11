@@ -1,11 +1,11 @@
 """
 /core/api_capabilities.py
-Server Monitoring System v9.0.4
+Server Monitoring System v9.0.5
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Mobile API compatibility contract: baseline version and capability tags.
 Система мониторинга серверов
-Версия: 9.0.4
+Версия: 9.0.5
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Контракт совместимости мобильного API (сервер ↔ Android-клиент ComDone).
