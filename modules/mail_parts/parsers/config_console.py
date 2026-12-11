@@ -1,11 +1,11 @@
 """
 /modules/mail_parts/parsers/config_console.py
-Server Monitoring System v9.0.4
+Server Monitoring System v9.0.5
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 ConfigConsoleBackupParserMixin — часть BackupProcessor.
 Система мониторинга серверов
-Версия: 9.0.4
+Версия: 9.0.5
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Mixin ConfigConsoleBackupParserMixin; объединяется с другими mixin'ами в

@@ -236,3 +236,69 @@ def test_telegram_can_manage_combined_export_schedule_and_directories(monkeypatc
     callback(buttons["Включить"])
     assert settings["schedule"] == {"enabled": True, "time": "08:15, 17:30"}
     assert save.call_count == 5
+
+
+def test_combined_export_restores_final_files_from_existing_reports(tmp_path, monkeypatch):
+    monkeypatch.setattr(stock, "_COMBINED_STOCK_DB", tmp_path / "combined.db")
+    monkeypatch.setattr(stock, "os", SimpleNamespace(name="posix"))
+    monkeypatch.setattr(stock, "_resolve_smbclient_path", lambda config: "smbclient")
+    source_dir = tmp_path / "published"
+    source_dir.mkdir()
+    (source_dir / "old.csv").write_text("Art.;Quant.\n0001;50\n", encoding="utf-8")
+    (source_dir / "latest.csv").write_text("Art.;Quant.\n0001;7\n", encoding="utf-8")
+    config = stock.normalize_supplier_stock_config(
+        {
+            "download": {
+                "reports_file": str(tmp_path / "reports.jsonl"),
+                "sources": [{"id": "download", "name": "Сайт"}],
+            },
+            "mail": {"enabled": True, "sources": [{"id": "mail", "name": "Почта"}]},
+            "resources": [{"unc_path": "//storage/share", "login": "stock-reader"}],
+            "combined_export": {"directories": [str(tmp_path / "export")]},
+        }
+    )
+    monkeypatch.setattr(stock, "get_supplier_stock_config", lambda: config)
+
+    def report(kind, day, filename, directory, label="output"):
+        stock.append_supplier_stock_report(
+            {
+                "source_id": kind,
+                "source_kind": kind,
+                "status": "success",
+                "timestamp": f"2026-12-{day}T06:00:00",
+                "processing": {
+                    "transfer": {
+                        "items": [
+                            {
+                                "file": str(tmp_path / "deleted" / filename),
+                                "label": label,
+                                "targets": [{"target": directory, "status": "success"}],
+                            }
+                        ]
+                    }
+                },
+            }
+        )
+
+    report("download", 10, "old.csv", str(source_dir))
+    report("download", 11, "latest.csv", str(source_dir))
+    report("mail", 11, "from-mail.csv", "//storage/share/mail", label="original")
+
+    def read_smb(directory, path, target, smbclient):
+        assert directory == "//storage/share/mail"
+        assert target["login"] == "stock-reader"
+        assert smbclient == "smbclient"
+        path.write_text("Art.;Quant.\n0099;2\n", encoding="utf-8")
+        return True
+
+    monkeypatch.setattr(stock, "_read_stock_file_from_smb", read_smb)
+
+    result = stock.run_supplier_stock_combined_export()
+    assert result["status"] == "success"
+    assert result["rows"] == 2
+    combined = tmp_path / "export" / stock.COMBINED_STOCK_FILENAME
+    assert combined.read_text(encoding="utf-8-sig").splitlines() == [
+        "поставщик;артикул;количество",
+        "Сайт;0001;7",
+        "Почта;0099;2",
+    ]

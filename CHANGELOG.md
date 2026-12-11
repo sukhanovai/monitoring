@@ -1,3 +1,9 @@
+## [9.0.5] - 2026-12-11
+
+### Fixed
+- RU: При первой сборке общего файла остатков недостающие данные загружаются из ранее выгруженных файлов по журналу обработки поставщиков.
+- EN: The first combined stock export fills in missing supplier data from previously published files listed in the processing log.
+
 ## [9.0.4] - 2026-12-11
 
 ### Added
