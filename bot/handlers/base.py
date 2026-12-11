@@ -1,11 +1,11 @@
 """
 /bot/handlers/base.py
-Server Monitoring System v9.0.3
+Server Monitoring System v9.0.4
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Basic functions: access, universal responses, general checks
 Система мониторинга серверов
-Версия: 9.0.3
+Версия: 9.0.4
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Базовые функции: доступ, универсальные ответы, общие проверки

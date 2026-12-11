@@ -1,3 +1,9 @@
+## [9.0.4] - 2026-12-11
+
+### Added
+- RU: В результатах остатков поставщиков в Telegram можно настроить расписание сборки общего CSV с поставщиком, артикулом и количеством, а также список локальных или SMB-каталогов для копий.
+- EN: Supplier stock results in Telegram can schedule a combined CSV with supplier, item code, and quantity and publish copies to configurable local or SMB directories.
+
 ## [9.0.3] - 2026-12-04
 
 ### Added

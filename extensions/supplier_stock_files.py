@@ -1,11 +1,11 @@
 """
 /extensions/supplier_stock_files.py
-Server Monitoring System v9.0.3
+Server Monitoring System v9.0.4
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Supplier stock files downloader
 Система мониторинга серверов
-Версия: 9.0.3
+Версия: 9.0.4
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Получение файлов остатков поставщиков
@@ -23,12 +23,15 @@ import math
 import os
 import re
 import shutil
+import sqlite3
 import ssl
 import subprocess
 import tarfile
 import tempfile
 import threading
 import zipfile
+from collections.abc import Callable
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 from fnmatch import fnmatch
@@ -50,6 +53,8 @@ from config.settings import DATA_DIR
 from extensions.extension_manager import extension_manager
 
 SUPPLIER_STOCK_EXTENSION_ID = "supplier_stock_files"
+COMBINED_STOCK_FILENAME = "supplier_stock_all.csv"
+_COMBINED_STOCK_DB = DATA_DIR / "supplier_stock" / "combined_stock.db"
 _logger = logging.getLogger("supplier_stock_files")
 _monitor_logger = logging.getLogger("monitoring")
 
@@ -88,6 +93,10 @@ DEFAULT_SUPPLIER_STOCK_CONFIG: Dict[str, Any] = {
     },
     "reporting": {
         "period_days": 7,
+    },
+    "combined_export": {
+        "schedule": {"enabled": False, "time": "07:00"},
+        "directories": [r"\\smb1\остатки\all", r"\\goods\goods\ostatki"],
     },
 }
 
@@ -139,7 +148,7 @@ DEFAULT_HDE_SETTINGS: Dict[str, Any] = {
 
 _scheduler_lock = threading.Lock()
 _scheduler_started = False
-_last_run_markers: set[str] = set()
+_last_run_markers: dict[str, set[str]] = {}
 
 
 def parse_supplier_stock_schedule_times(schedule_time: Any) -> list[str]:
@@ -187,7 +196,7 @@ def _merge_dicts(defaults: Dict[str, Any], current: Dict[str, Any]) -> Dict[str,
 
 def normalize_supplier_stock_config(config: Dict[str, Any] | None) -> Dict[str, Any]:
     if not isinstance(config, dict):
-        return dict(DEFAULT_SUPPLIER_STOCK_CONFIG)
+        config = {}
     merged = _merge_dicts(DEFAULT_SUPPLIER_STOCK_CONFIG, config)
     cleanup_days = merged.get("archive_cleanup_days", 0)
     try:
@@ -245,6 +254,28 @@ def normalize_supplier_stock_config(config: Dict[str, Any] | None) -> Dict[str, 
         reporting = {}
     reporting["period_days"] = _normalize_report_period_days(reporting.get("period_days", 7))
     merged["reporting"] = reporting
+    combined_defaults = DEFAULT_SUPPLIER_STOCK_CONFIG["combined_export"]
+    combined = merged.get("combined_export")
+    if not isinstance(combined, dict):
+        combined = {}
+    schedule = combined.get("schedule")
+    if not isinstance(schedule, dict):
+        schedule = combined_defaults["schedule"]
+    directories = combined.get("directories", combined_defaults["directories"])
+    if not isinstance(directories, list):
+        directories = combined_defaults["directories"]
+    merged["combined_export"] = {
+        "schedule": {
+            "enabled": _parse_bool_config(schedule.get("enabled"), False),
+            "time": ", ".join(parse_supplier_stock_schedule_times(schedule.get("time")))
+            or combined_defaults["schedule"]["time"],
+        },
+        "directories": list(
+            dict.fromkeys(
+                path.strip() for path in directories if isinstance(path, str) and path.strip()
+            )
+        ),
+    }
     return merged
 
 
@@ -1513,7 +1544,7 @@ def run_supplier_stock_fetch() -> Dict[str, Any]:
     }
 
 
-def _should_run_schedule(schedule: Dict[str, Any], now: datetime) -> bool:
+def _should_run_schedule(schedule: Dict[str, Any], now: datetime, job: str = "download") -> bool:
     if not schedule.get("enabled"):
         return False
 
@@ -1525,16 +1556,16 @@ def _should_run_schedule(schedule: Dict[str, Any], now: datetime) -> bool:
     if current_time not in schedule_times:
         return False
 
-    global _last_run_markers
     current_date = now.strftime("%Y-%m-%d")
     marker = f"{current_date}|{current_time}"
-    if marker in _last_run_markers:
+    markers = _last_run_markers.get(job, set())
+    if marker in markers:
         return False
 
-    _last_run_markers = {
-        existing for existing in _last_run_markers if existing.startswith(f"{current_date}|")
+    _last_run_markers[job] = {
+        existing for existing in markers if existing.startswith(f"{current_date}|")
     }
-    _last_run_markers.add(marker)
+    _last_run_markers[job].add(marker)
     return True
 
 
@@ -1545,17 +1576,20 @@ def start_supplier_stock_scheduler() -> None:
             return
         _scheduler_started = True
 
-    def _loop() -> None:
-        _log_processing("⏰ Запуск планировщика загрузки остатков поставщиков")
+    def _loop(job: str, run: Callable[[], Dict[str, Any]]) -> None:
         while True:
-            now = datetime.now()
-            schedule = get_supplier_stock_config().get("download", {}).get("schedule", {})
-            if _should_run_schedule(schedule, now):
-                _log_processing("📦 Плановая загрузка остатков поставщиков")
-                run_supplier_stock_fetch()
+            try:
+                schedule = get_supplier_stock_config().get(job, {}).get("schedule", {})
+                if _should_run_schedule(schedule, datetime.now(), job):
+                    run()
+            except Exception:
+                _logger.exception("Ошибка планировщика остатков поставщиков (%s)", job)
             threading.Event().wait(30)
 
-    threading.Thread(target=_loop, daemon=True).start()
+    threading.Thread(target=_loop, args=("download", run_supplier_stock_fetch), daemon=True).start()
+    threading.Thread(
+        target=_loop, args=("combined_export", run_supplier_stock_combined_export), daemon=True
+    ).start()
 
 
 def _archive_original_file(source_path: Path, archive_dir: Path, now: datetime) -> Path | None:
@@ -1697,6 +1731,8 @@ def _process_supplier_stock_file(
             source_kind,
             original_path,
             now,
+            input_index=input_index,
+            unprocessed_path=file_path,
         )
         return {
             "rules": [],
@@ -1781,6 +1817,8 @@ def _process_supplier_stock_file(
             source_kind,
             original_path,
             now,
+            input_index=input_index,
+            unprocessed_path=file_path,
         )
         return {
             "rules": [],
@@ -1800,6 +1838,10 @@ def _process_supplier_stock_file(
         source_kind,
         original_path,
         now,
+        input_index=input_index,
+        unprocessed_path=file_path
+        if results and all(result.get("reason") == "processing_disabled" for result in results)
+        else None,
     )
 
     return {
@@ -1977,8 +2019,22 @@ def _transfer_processed_outputs(
     original_path: Path | None,
     now: datetime,
     skip_original_transfer: bool = False,
+    *,
+    input_index: int | None = None,
+    unprocessed_path: Path | None = None,
 ) -> Dict[str, Any]:
     outputs, orc_outputs = _collect_processing_outputs(results)
+    if source_kind in ("download", "mail") and source_id:
+        stock_paths = [path for path in outputs if path not in orc_outputs]
+        if not outputs and unprocessed_path is not None:
+            stock_paths = [unprocessed_path]
+        processing_failed = any(
+            result.get("status") == "error"
+            or any(variant.get("status") == "error" for variant in result.get("variants", []))
+            for result in results
+        )
+        if stock_paths and not processing_failed:
+            _remember_combined_stock(stock_paths, source_kind, source_id, input_index or 1, now)
     if not outputs and not original_path:
         _log_processing(
             "🧩 Выгрузка остатков пропущена: нет файлов для передачи (источник=%s, тип=%s)",
@@ -2038,6 +2094,144 @@ def _transfer_processed_outputs(
         "ftp_ork": ftp_result,
         "archive_path": str(archive_path) if archive_path else None,
     }
+
+
+def _ensure_combined_stock_table(db: sqlite3.Connection) -> None:
+    db.execute(
+        """CREATE TABLE IF NOT EXISTS stock (
+            source_kind TEXT NOT NULL,
+            source_id TEXT NOT NULL,
+            input_index INTEGER NOT NULL,
+            processed_at TEXT NOT NULL,
+            rows TEXT NOT NULL,
+            PRIMARY KEY (source_kind, source_id, input_index)
+        )"""
+    )
+
+
+def _remember_combined_stock(
+    paths: list[Path], source_kind: str, source_id: str, input_index: int, now: datetime
+) -> None:
+    rows = []
+    matching_files = 0
+    try:
+        for path in paths:
+            if path.suffix.lower() not in (".csv", ".xls", ".xlsx"):
+                continue
+            table = _read_supplier_table(path)
+            if not table:
+                continue
+            headers = [cell.strip().lstrip("\ufeff").casefold() for cell in table[0]]
+            if "art." not in headers or "quant." not in headers:
+                continue
+            matching_files += 1
+            article_col = headers.index("art.") + 1
+            quantity_col = headers.index("quant.") + 1
+            for row in table[1:]:
+                article = _get_cell(row, article_col, preserve_whitespace=True)
+                quantity = _get_cell(row, quantity_col)
+                if article.strip() and quantity:
+                    rows.append([article, quantity])
+        if not matching_files:
+            return
+        _ensure_parent(_COMBINED_STOCK_DB)
+        with closing(sqlite3.connect(_COMBINED_STOCK_DB, timeout=30)) as db, db:
+            _ensure_combined_stock_table(db)
+            db.execute(
+                """INSERT INTO stock VALUES (?, ?, ?, ?, ?)
+                ON CONFLICT (source_kind, source_id, input_index) DO UPDATE SET
+                    processed_at = excluded.processed_at, rows = excluded.rows
+                WHERE excluded.processed_at >= stock.processed_at""",
+                (source_kind, str(source_id), input_index, now.isoformat(), json.dumps(rows)),
+            )
+    except Exception:
+        _logger.exception(
+            "Не удалось сохранить строки для сводных остатков (%s, %s)", source_kind, source_id
+        )
+
+
+def run_supplier_stock_combined_export() -> Dict[str, Any]:
+    config = get_supplier_stock_config()
+    directories = config["combined_export"]["directories"]
+    if not directories or not _COMBINED_STOCK_DB.is_file():
+        _log_processing("Сводные остатки поставщиков: нет исходных данных или каталогов выгрузки")
+        return {"status": "skipped", "rows": 0, "targets": []}
+
+    source_names = {}
+    for kind in ("download", "mail"):
+        settings = config[kind]
+        if kind == "mail" and not settings.get("enabled"):
+            continue
+        for source in settings.get("sources", []):
+            source_id = source.get("id") or source.get("name")
+            if source_id and source.get("enabled", True):
+                count = int(source.get("expected_attachments") or 1) if kind == "mail" else 1
+                source_names[kind, str(source_id)] = (source.get("name") or source_id, count)
+
+    row_count = 0
+    has_snapshot = False
+    with tempfile.TemporaryDirectory(prefix="supplier-stock-") as temp_dir:
+        path = Path(temp_dir) / COMBINED_STOCK_FILENAME
+        with (
+            closing(sqlite3.connect(_COMBINED_STOCK_DB, timeout=30)) as db,
+            path.open("w", encoding="utf-8-sig", newline="") as output,
+        ):
+            _ensure_combined_stock_table(db)
+            writer = csv.writer(output, delimiter=";")
+            writer.writerow(["поставщик", "артикул", "количество"])
+            snapshots = db.execute(
+                "SELECT source_kind, source_id, input_index, rows FROM stock "
+                "ORDER BY source_kind, source_id, input_index"
+            )
+            for kind, source_id, index, data in snapshots:
+                if (kind, source_id) not in source_names:
+                    continue
+                name, max_index = source_names[kind, source_id]
+                if index > max_index:
+                    continue
+                has_snapshot = True
+                rows = json.loads(data)
+                writer.writerows((name, article, quantity) for article, quantity in rows)
+                row_count += len(rows)
+
+        if not has_snapshot:
+            _log_processing("Сводные остатки поставщиков: нет данных активных источников")
+            return {"status": "skipped", "rows": 0, "targets": []}
+        resources, _ = _resolve_transfer_targets(config, None, None)
+        targets = [_combined_stock_target(resources, directory) for directory in directories]
+        transfer = _transfer_files_to_targets(
+            [path],
+            targets,
+            "",
+            "combined_stock",
+            _resolve_smbclient_path(config),
+            atomic_copy=True,
+        )
+        status = "success" if transfer["status_map"][str(path)] else "error"
+        results = transfer["items"][0]["targets"]
+        _log_processing("Сводные остатки поставщиков: строк=%s, выгрузка=%s", row_count, status)
+        return {"status": status, "rows": row_count, "targets": results}
+
+
+def _combined_stock_target(resources: list[Dict[str, Any]], directory: str) -> Dict[str, Any]:
+    target = {"name": directory, "unc_path": directory}
+    unc = _split_unc_path(directory) if _is_unc_path(directory) else None
+    if unc:
+        unc = tuple(part.casefold() for part in unc)
+        fallback = None
+        for resource in resources:
+            resource_unc = _split_unc_path(resource["unc_path"])
+            if not resource_unc:
+                continue
+            resource_unc = tuple(part.casefold() for part in resource_unc)
+            if resource_unc == unc:
+                fallback = resource
+                break
+            if resource_unc[:2] == unc[:2] and fallback is None:
+                fallback = resource
+        if fallback:
+            target.update(login=fallback.get("login"), password=fallback.get("password"))
+    return target
 
 
 def _collect_processing_outputs(results: list[Dict[str, Any]]) -> tuple[list[Path], list[Path]]:
@@ -2221,11 +2415,22 @@ def _upload_file_via_smbclient(
 def _copy_file_to_target_dir(
     file_path: Path,
     target_dir: Path,
+    *,
+    atomic: bool = False,
 ) -> Dict[str, Any]:
     try:
         target_dir.mkdir(parents=True, exist_ok=True)
         target_file = target_dir / file_path.name
-        shutil.copy2(file_path, target_file)
+        if atomic:
+            with tempfile.NamedTemporaryFile(dir=target_dir, suffix=".tmp", delete=False) as temp:
+                temp_path = Path(temp.name)
+            try:
+                shutil.copy2(file_path, temp_path)
+                temp_path.replace(target_file)
+            finally:
+                temp_path.unlink(missing_ok=True)
+        else:
+            shutil.copy2(file_path, target_file)
         _log_processing("🧩 Выгружен файл %s в %s", file_path.name, target_dir)
         return {
             "target": str(target_dir),
@@ -2290,6 +2495,8 @@ def _transfer_files_to_targets(
     label: str,
     smbclient_path: str | None,
     base_dir: Path | None = None,
+    *,
+    atomic_copy: bool = False,
 ) -> Dict[str, Any]:
     transfer_entries: list[Dict[str, Any]] = []
     status_map: Dict[str, bool] = {}
@@ -2339,7 +2546,9 @@ def _transfer_files_to_targets(
                     target_dir = (
                         local_unc_path / cleaned_subdir if cleaned_subdir else local_unc_path
                     )
-                    target_results.append(_copy_file_to_target_dir(file_path, target_dir))
+                    target_results.append(
+                        _copy_file_to_target_dir(file_path, target_dir, atomic=atomic_copy)
+                    )
                     continue
                 _log_processing(
                     "🧩 Пропуск выгрузки %s: не найден smbclient для ресурса %s",
@@ -2369,7 +2578,7 @@ def _transfer_files_to_targets(
                     }
                 )
                 continue
-            target_results.append(_copy_file_to_target_dir(file_path, target_dir))
+            target_results.append(_copy_file_to_target_dir(file_path, target_dir, atomic=atomic_copy))
         success = bool(target_results) and all(
             item["status"] == "success" for item in target_results
         )

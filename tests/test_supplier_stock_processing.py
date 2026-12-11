@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from extensions import supplier_stock_files as stock
 from extensions.supplier_stock_files import _run_processing_rule
 
 
@@ -114,3 +115,124 @@ def test_telegram_can_toggle_merged_output_for_one_supplier(monkeypatch):
     assert save.call_count == 2
     assert variant["merge_data_columns"] is False
     assert "📄 Имя файла 2: second" in buttons()
+
+
+def test_combined_export_keeps_latest_final_files_and_copies_same_csv(tmp_path, monkeypatch):
+    monkeypatch.setattr(stock, "_COMBINED_STOCK_DB", tmp_path / "combined.db")
+    monkeypatch.setattr(stock, "_last_run_markers", {})
+    destinations = [tmp_path / "main", tmp_path / "backup", tmp_path / "extra"]
+    config = stock.normalize_supplier_stock_config({
+        "download": {"sources": [{"id": "site", "name": "Сайт"}]},
+        "mail": {
+            "enabled": True,
+            "sources": [{"id": "mail", "name": "Почта", "expected_attachments": 2}],
+        },
+        "combined_export": {
+            "schedule": {"enabled": True, "time": "7:00"},
+            "directories": [str(path) for path in destinations],
+        },
+    })
+    monkeypatch.setattr(stock, "get_supplier_stock_config", lambda: config)
+
+    old = datetime(2026, 12, 10, 7)
+    new = datetime(2026, 12, 11, 7)
+    schedule = config["combined_export"]["schedule"]
+    assert stock._should_run_schedule(schedule, new, "download")
+    assert stock._should_run_schedule(schedule, new, "combined_export")
+    assert not stock._should_run_schedule(schedule, new, "combined_export")
+
+    def capture(kind, source, index, time, *tables):
+        outputs = []
+        for num, table in enumerate(tables):
+            path = tmp_path / f"{source}-{index}-{num}.csv"
+            path.write_text(table, encoding="utf-8-sig")
+            outputs.append({"output": str(path)})
+        stock._transfer_processed_outputs(
+            [{"status": "success", "outputs": outputs}],
+            config, source, kind, None, time, input_index=index,
+        )
+        for output in outputs:
+            Path(output["output"]).unlink()
+
+    capture("download", "site", 1, old, "Art.;Quant.\n0001;10\n")
+    capture("mail", "mail", 1, new, "Art.;Quant.\n0001;2\n")
+    capture("mail", "mail", 2, new, "Skip;Quant.;Art.\n-;0;0002\n")
+    capture(
+        "download", "site", 1, new,
+        "Art.;Quant.\n0001;3\n", "Art.;Quant.\n0001;4\n",
+        "Art;Stor;Quant;Date\n0001;01;100;2026-12-11\n",
+    )
+    capture("download", "site", 1, old, "Art.;Quant.\n0001;99\n")
+
+    result = stock.run_supplier_stock_combined_export()
+    assert result["status"] == "success"
+    assert result["rows"] == 4
+    files = [directory / stock.COMBINED_STOCK_FILENAME for directory in destinations]
+    assert all(path.read_bytes() == files[0].read_bytes() for path in files)
+    with files[0].open(encoding="utf-8-sig", newline="") as stream:
+        assert list(csv.reader(stream, delimiter=";")) == [
+            ["поставщик", "артикул", "количество"],
+            ["Сайт", "0001", "3"],
+            ["Сайт", "0001", "4"],
+            ["Почта", "0001", "2"],
+            ["Почта", "0002", "0"],
+        ]
+
+    unavailable = tmp_path / "not-a-directory"
+    unavailable.touch()
+    config["combined_export"]["directories"] = [str(unavailable), str(destinations[2])]
+    result = stock.run_supplier_stock_combined_export()
+    assert [target["status"] for target in result["targets"]] == ["error", "success"]
+
+
+def test_telegram_can_manage_combined_export_schedule_and_directories(monkeypatch):
+    from bot.handlers.settings_handlers import callback_dispatcher, supplier_stock
+
+    config = stock.normalize_supplier_stock_config(None)
+    save = Mock(return_value=(True, ""))
+    monkeypatch.setattr(supplier_stock, "get_supplier_stock_config", lambda: config)
+    monkeypatch.setattr(supplier_stock, "save_supplier_stock_config", save)
+    monkeypatch.setattr(
+        supplier_stock, "InlineKeyboardButton", lambda text, callback_data: (text, callback_data)
+    )
+    monkeypatch.setattr(supplier_stock, "InlineKeyboardMarkup", lambda rows: rows)
+    context = SimpleNamespace(user_data={}, bot=Mock())
+    update = SimpleNamespace(callback_query=Mock(), message=Mock())
+
+    def callback(data):
+        update.callback_query.data = data
+        callback_dispatcher.settings_callback_handler(update, context)
+        return {
+            text: callback_data
+            for row in update.callback_query.edit_message_text.call_args.kwargs["reply_markup"]
+            for text, callback_data in row
+        }
+
+    def enter(value):
+        update.message.text = value
+        supplier_stock.supplier_stock_handle_input(update, context)
+
+    settings = config["combined_export"]
+    initial = list(settings["directories"])
+    buttons = callback("supplier_stock_combined")
+    assert all(path in buttons for path in initial)
+    callback(buttons["➕ Добавить каталог"])
+    enter(r"\\extra\share\new")
+    assert settings["directories"] == [*initial, r"\\extra\share\new"]
+
+    buttons = callback("supplier_stock_combined")
+    directory_buttons = callback(buttons[r"\\extra\share\new"])
+    callback(directory_buttons["✏️ Изменить"])
+    enter(r"\\extra\share\updated")
+    assert settings["directories"] == [*initial, r"\\extra\share\updated"]
+
+    buttons = callback("supplier_stock_combined")
+    directory_buttons = callback(buttons[r"\\extra\share\updated"])
+    buttons = callback(directory_buttons["🗑 Удалить"])
+    assert settings["directories"] == initial
+    callback(buttons["🕒 Время"])
+    enter("8:15, 17:30")
+    buttons = callback("supplier_stock_combined")
+    callback(buttons["Включить"])
+    assert settings["schedule"] == {"enabled": True, "time": "08:15, 17:30"}
+    assert save.call_count == 5

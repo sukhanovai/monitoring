@@ -1,12 +1,12 @@
 """
 /bot/handlers/settings_handlers/supplier_stock.py
-Server Monitoring System v9.0.3
+Server Monitoring System v9.0.4
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Supplier stock UI handlers extracted from
 bot/handlers/settings_handlers/_legacy.py (PR7b серии оптимизации).
 Система мониторинга серверов
-Версия: 9.0.3
+Версия: 9.0.4
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Самодостаточный блок UI Telegram-бота для настроек supplier-stock
@@ -21,6 +21,8 @@ import json
 import re
 import sqlite3
 from datetime import datetime
+from hashlib import sha256
+from pathlib import Path, PureWindowsPath
 from urllib.parse import quote, unquote
 
 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
@@ -34,6 +36,7 @@ from config.settings import BACKUP_DB_FILE, BACKUP_PATTERNS as DEFAULT_BACKUP_PA
 from core.config_manager import config_manager as settings_manager
 from extensions.extension_manager import extension_manager
 from extensions.supplier_stock_files import (
+    COMBINED_STOCK_FILENAME,
     SUPPLIER_STOCK_EXTENSION_ID,
     build_supplier_stock_dashboard,
     build_supplier_stock_source_stats,
@@ -650,6 +653,7 @@ def show_supplier_stock_reports(update, context, dash_filter: str = "all", page:
 
     keyboard.extend(
         [
+            [InlineKeyboardButton("📦 Общий файл остатков", callback_data="supplier_stock_combined")],
             [
                 InlineKeyboardButton(
                     "🔄 Обновить",
@@ -671,6 +675,158 @@ def show_supplier_stock_reports(update, context, dash_filter: str = "all", page:
         "\n".join(message_lines),
         parse_mode="Markdown",
         reply_markup=InlineKeyboardMarkup(keyboard),
+    )
+
+
+def _combined_directory_key(path: str) -> str:
+    return sha256(path.encode("utf-8")).hexdigest()[:16]
+
+
+def handle_supplier_stock_combined_callback(update, context) -> None:
+    query = update.callback_query
+    callback, _, value = query.data.partition("|")
+    action = callback.removeprefix("supplier_stock_combined")
+    config = get_supplier_stock_config()
+    settings = config["combined_export"]
+    schedule = settings["schedule"]
+    directories = settings["directories"]
+    page_size = 8
+    pages = max(1, (len(directories) + page_size - 1) // page_size)
+    page = min(int(value), pages - 1) if action == "_page" and value.isdecimal() else 0
+    directory = next((path for path in directories if _combined_directory_key(path) == value), None)
+    context.user_data.pop("supplier_stock_edit", None)
+    context.user_data.pop("supplier_stock_combined_directory", None)
+    back = InlineKeyboardButton("↩️ Назад", callback_data="supplier_stock_combined")
+
+    if action in ("_time", "_add", "_edit") and (action != "_edit" or directory):
+        if action == "_time":
+            field = "combined_time"
+            prompt = (
+                "Введите время ежедневной сборки по часам сервера в формате ЧЧ:ММ. "
+                "Можно указать несколько значений через пробел или запятую.\n"
+                f"Сейчас: {schedule['time']}"
+            )
+        else:
+            field = "combined_directory"
+            prompt = "Введите абсолютный путь к каталогу на сервере или UNC-путь."
+            if directory:
+                prompt += f"\nСейчас: {directory}"
+                context.user_data["supplier_stock_combined_directory"] = directory
+        context.user_data["supplier_stock_edit"] = field
+        _supplier_stock_remember_prompt_message(context, query)
+        query.edit_message_text(prompt, reply_markup=InlineKeyboardMarkup([[back]]))
+        return
+
+    if action == "_dir" and directory:
+        query.edit_message_text(
+            directory,
+            reply_markup=InlineKeyboardMarkup(
+                [
+                    [
+                        InlineKeyboardButton(
+                            "✏️ Изменить", callback_data=f"supplier_stock_combined_edit|{value}"
+                        ),
+                        InlineKeyboardButton(
+                            "🗑 Удалить", callback_data=f"supplier_stock_combined_delete|{value}"
+                        ),
+                    ],
+                    [back],
+                ]
+            ),
+        )
+        return
+
+    if action == "_toggle" or (action == "_delete" and directory):
+        if action == "_toggle":
+            schedule["enabled"] = not schedule["enabled"]
+        else:
+            directories.remove(directory)
+        ok, error = save_supplier_stock_config(config)
+        if not ok:
+            query.answer(error, show_alert=True)
+            return
+
+    keyboard = [
+        [
+            InlineKeyboardButton(
+                "Приостановить" if schedule["enabled"] else "Включить",
+                callback_data="supplier_stock_combined_toggle",
+            ),
+            InlineKeyboardButton("🕒 Время", callback_data="supplier_stock_combined_time"),
+        ],
+        [InlineKeyboardButton("➕ Добавить каталог", callback_data="supplier_stock_combined_add")],
+    ]
+    for path in directories[page * page_size : (page + 1) * page_size]:
+        label = path if len(path) <= 55 else f"{path[:24]}…{path[-29:]}"
+        keyboard.append(
+            [
+                InlineKeyboardButton(
+                    label,
+                    callback_data=f"supplier_stock_combined_dir|{_combined_directory_key(path)}",
+                )
+            ]
+        )
+    if pages > 1:
+        navigation = []
+        if page > 0:
+            navigation.append(
+                InlineKeyboardButton("◀", callback_data=f"supplier_stock_combined_page|{page - 1}")
+            )
+        if page + 1 < pages:
+            navigation.append(
+                InlineKeyboardButton("▶", callback_data=f"supplier_stock_combined_page|{page + 1}")
+            )
+        keyboard.append(navigation)
+    keyboard.append([InlineKeyboardButton("↩️ К результатам", callback_data="supplier_stock_reports")])
+    state = "включена" if schedule["enabled"] else "выключена"
+    query.edit_message_text(
+        f"📦 {COMBINED_STOCK_FILENAME}\n"
+        f"Сборка {state}. Время сервера: {schedule['time']}\n"
+        f"Каталогов: {len(directories)} · Страница {page + 1}/{pages}",
+        reply_markup=InlineKeyboardMarkup(keyboard),
+    )
+
+
+def _save_supplier_stock_combined_input(update, context, config, field, value) -> None:
+    settings = config["combined_export"]
+    if field == "combined_time":
+        times = parse_supplier_stock_schedule_times(value)
+        if not times:
+            update.message.reply_text("Введите время в формате ЧЧ:ММ, например 07:00.")
+            return
+        settings["schedule"]["time"] = ", ".join(times)
+    else:
+        unc = value.startswith(("\\\\", "//"))
+        if (
+            not (PureWindowsPath(value).is_absolute() if unc else Path(value).is_absolute())
+            or any(char in value for char in ('\r', '\n', '\0', '"', ';'))
+        ):
+            update.message.reply_text("Введите абсолютный путь к каталогу или UNC-путь.")
+            return
+        directories = settings["directories"]
+        previous = context.user_data.get("supplier_stock_combined_directory")
+        if previous is not None and previous not in directories:
+            update.message.reply_text("Каталог уже изменён. Вернитесь к списку и откройте его снова.")
+            return
+        if value in directories and value != previous:
+            update.message.reply_text("Этот каталог уже добавлен.")
+            return
+        if previous is None:
+            directories.append(value)
+        else:
+            directories[directories.index(previous)] = value
+    ok, error = save_supplier_stock_config(config)
+    if not ok:
+        update.message.reply_text(f"Не удалось сохранить настройки. {error}")
+        return
+    context.user_data.pop("supplier_stock_edit", None)
+    context.user_data.pop("supplier_stock_combined_directory", None)
+    _supplier_stock_close_prompt_message(context)
+    update.message.reply_text(
+        "✅ Настройки общего файла сохранены.",
+        reply_markup=InlineKeyboardMarkup(
+            [[InlineKeyboardButton("↩️ Общий файл остатков", callback_data="supplier_stock_combined")]]
+        ),
     )
 
 
@@ -4590,6 +4746,9 @@ def supplier_stock_handle_edit_input(update, context):
 
     user_input = message.text.strip()
     config = get_supplier_stock_config()
+
+    if field in ("combined_time", "combined_directory"):
+        return _save_supplier_stock_combined_input(update, context, config, field, user_input)
 
     if field == "temp_dir":
         if not user_input:
