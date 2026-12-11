@@ -1,11 +1,11 @@
 """
 /modules/mail_parts/parsers/ids_cert.py
-Server Monitoring System v9.0.5
+Server Monitoring System v9.0.6
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 IdsCertParserMixin — часть BackupProcessor.
 Система мониторинга серверов
-Версия: 9.0.5
+Версия: 9.0.6
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Mixin IdsCertParserMixin; объединяется с другими mixin'ами в BackupProcessor.

@@ -1,11 +1,11 @@
 """
 /modules/mail_parts/parsers/database.py
-Server Monitoring System v9.0.5
+Server Monitoring System v9.0.6
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 DatabaseBackupParserMixin — часть BackupProcessor (PR6c серии оптимизации).
 Система мониторинга серверов
-Версия: 9.0.5
+Версия: 9.0.6
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Mixin DatabaseBackupParserMixin; объединяется с другими mixin'ами в BackupProcessor.
