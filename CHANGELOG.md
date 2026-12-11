@@ -1,3 +1,9 @@
+## [9.0.6] - 2026-12-11
+
+### Fixed
+- RU: Сводная выгрузка сообщает о запуске и восстановленных файлах. Если последний файл поставщика недоступен, сборка продолжает работу без перебора старых выгрузок.
+- EN: Combined stock export logs its start and recovered files. If a supplier's latest file is unavailable, the export continues without retrying historical deliveries.
+
 ## [9.0.5] - 2026-12-11
 
 ### Fixed

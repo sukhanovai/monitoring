@@ -1,11 +1,11 @@
 """
 /extensions/supplier_stock_files.py
-Server Monitoring System v9.0.5
+Server Monitoring System v9.0.6
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Supplier stock files downloader
 Система мониторинга серверов
-Версия: 9.0.5
+Версия: 9.0.6
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Получение файлов остатков поставщиков
@@ -2227,6 +2227,9 @@ def _restore_combined_stock(
     if not missing:
         return
 
+    _log_processing(
+        "Сводные остатки поставщиков: поиск ранее выгруженных файлов, наборов=%s", len(missing)
+    )
     report_batches: dict[tuple[str, str, datetime], list[Dict[str, Any]]] = {}
     missing_sources = {(kind, source_id) for kind, source_id, _ in missing}
     for entry in _load_supplier_stock_reports(config):
@@ -2238,15 +2241,16 @@ def _restore_combined_stock(
             report_batches.setdefault((*source, timestamp), []).append(entry)
 
     smbclient = _resolve_smbclient_path(config)
+    pending = set(missing)
     for (kind, source_id, timestamp), entries in sorted(
         report_batches.items(), key=lambda pair: pair[0][2], reverse=True
     ):
-        if not missing:
+        if not pending:
             break
         resources, _ = _resolve_transfer_targets(config, source_id, kind)
         for index, entry in enumerate(entries, start=1):
             key = (kind, source_id, index)
-            if key not in missing:
+            if key not in pending:
                 continue
             processing = entry.get("processing") or {}
             transfer = processing.get("transfer") or processing
@@ -2256,6 +2260,9 @@ def _restore_combined_stock(
             if not final_items:
                 final_items = [item for item in items if item.get("label") == "original"]
                 original = transfer.get("archive_path") or entry.get("path")
+            if not final_items and not original:
+                continue
+            pending.remove(key)
             with tempfile.TemporaryDirectory(dir=temp_dir) as files_dir:
                 files = []
                 for number, item in enumerate(final_items):
@@ -2273,6 +2280,11 @@ def _restore_combined_stock(
                 # A recovered file must never replace a snapshot created by live processing.
                 if files and _remember_combined_stock(files, kind, source_id, index, datetime.min):
                     missing.remove(key)
+                    _log_processing(
+                        "Сводные остатки поставщиков: восстановлен источник %s, файл %s",
+                        source_names[kind, source_id][0],
+                        index,
+                    )
 
     if missing:
         names = sorted({source_names[kind, source_id][0] for kind, source_id, _ in missing})
@@ -2301,6 +2313,11 @@ def run_supplier_stock_combined_export() -> Dict[str, Any]:
         _log_processing("Сводные остатки поставщиков: нет активных источников")
         return {"status": "skipped", "rows": 0, "targets": []}
 
+    _log_processing(
+        "Сводные остатки поставщиков: старт сборки, источников=%s, каталогов=%s",
+        len(source_names),
+        len(directories),
+    )
     row_count = 0
     has_snapshot = False
     with tempfile.TemporaryDirectory(prefix="supplier-stock-") as temp_dir:

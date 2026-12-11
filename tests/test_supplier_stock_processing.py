@@ -250,7 +250,10 @@ def test_combined_export_restores_final_files_from_existing_reports(tmp_path, mo
         {
             "download": {
                 "reports_file": str(tmp_path / "reports.jsonl"),
-                "sources": [{"id": "download", "name": "Сайт"}],
+                "sources": [
+                    {"id": "download", "name": "Сайт"},
+                    {"id": "missing", "name": "Нет файла"},
+                ],
             },
             "mail": {"enabled": True, "sources": [{"id": "mail", "name": "Почта"}]},
             "resources": [{"unc_path": "//storage/share", "login": "stock-reader"}],
@@ -259,10 +262,10 @@ def test_combined_export_restores_final_files_from_existing_reports(tmp_path, mo
     )
     monkeypatch.setattr(stock, "get_supplier_stock_config", lambda: config)
 
-    def report(kind, day, filename, directory, label="output"):
+    def report(kind, day, filename, directory, label="output", source_id=None):
         stock.append_supplier_stock_report(
             {
-                "source_id": kind,
+                "source_id": source_id or kind,
                 "source_kind": kind,
                 "status": "success",
                 "timestamp": f"2026-12-{day}T06:00:00",
@@ -282,6 +285,8 @@ def test_combined_export_restores_final_files_from_existing_reports(tmp_path, mo
 
     report("download", 10, "old.csv", str(source_dir))
     report("download", 11, "latest.csv", str(source_dir))
+    report("download", 10, "old.csv", str(source_dir), source_id="missing")
+    report("download", 11, "missing.csv", str(source_dir), source_id="missing")
     report("mail", 11, "from-mail.csv", "//storage/share/mail", label="original")
 
     def read_smb(directory, path, target, smbclient):
