@@ -219,8 +219,8 @@ class AlertQueue:
                 log.exception("Queue worker %s", channel)
             self.wake[channel].wait(2)
 
-    def start(self):
-        for channel in CHANNELS:
+    def start(self, channels=CHANNELS):
+        for channel in channels:
             worker = threading.Thread(
                 target=self.run, args=(channel,), daemon=True, name=f"alerts-{channel}"
             )

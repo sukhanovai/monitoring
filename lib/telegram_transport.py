@@ -6,6 +6,8 @@ import threading
 import time
 from functools import lru_cache
 
+from lib import service_runtime
+
 log = logging.getLogger(__name__)
 
 
@@ -76,6 +78,10 @@ class Routes:
         while not self.stop.is_set():
             try:
                 self.update(_probe(self.ports[0]), _probe(self.ports[1]), time.monotonic())
+                if service_runtime.role == "telegram":
+                    service_runtime.write(
+                        "telegram_route", {**self.status(), "checked_at": time.time()}
+                    )
             except Exception:
                 log.exception("Telegram SOCKS probe failed")
             self.stop.wait(10)
@@ -99,6 +105,10 @@ def routes():
 def status():
     selector = routes()
     if selector:
+        if service_runtime.role == "api":
+            saved = service_runtime.read("telegram_route", {})
+            if saved.get("active_port") in selector.ports:
+                return {**saved, "stale": time.time() - saved["checked_at"] > 60}
         return selector.status()
     return {"active_port": _port("COMDONE_TELEGRAM_SOCKS_PORT")}
 

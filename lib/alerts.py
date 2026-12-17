@@ -1,11 +1,11 @@
 """
 /lib/alerts.py
-Server Monitoring System v9.0.8
+Server Monitoring System v9.0.9
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Unified alert system
 Система мониторинга серверов
-Версия: 9.0.8
+Версия: 9.0.9
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Единая система оповещений
@@ -22,6 +22,7 @@ from uuid import uuid4
 
 import requests
 
+from lib import service_runtime
 from lib.logging import debug_log, error_log, setup_logging
 
 # Эмодзи кнопки «открыть меню» под Matrix-сообщениями. Дублирует константу из
@@ -131,7 +132,8 @@ def set_silent_override(enabled: Optional[bool]) -> None:
         enabled: None - автоматический режим, True - принудительно тихий, False - принудительно громкий
     """
     global _silent_override
-    old_value = _silent_override
+    old_value = get_silent_override()
+    service_runtime.write("silent", enabled)
     _silent_override = enabled
 
     status_map = {
@@ -149,7 +151,7 @@ def get_silent_override() -> Optional[bool]:
     """
     Возвращает текущий принудительный режим тихих уведомлений.
     """
-    return _silent_override
+    return service_runtime.read("silent", _silent_override)
 
 
 def is_silent_time() -> bool:
@@ -159,21 +161,26 @@ def is_silent_time() -> bool:
     Returns:
         True если тихий режим активен
     """
-    global _silent_override
-
     # Если есть принудительное переопределение
-    if _silent_override is not None:
-        return _silent_override  # True - тихий, False - громкий
+    override = get_silent_override()
+    if override is not None:
+        return override
 
     # Стандартная проверка по времени
     current_hour = datetime.now().hour
+    start, end = _config.silent_start, _config.silent_end
+    if service_runtime.role != "all":
+        from core.config_manager import config_manager
+
+        start = int(config_manager.get_setting("SILENT_START", start, use_cache=False))
+        end = int(config_manager.get_setting("SILENT_END", end, use_cache=False))
 
     # Если период переходит через полночь (например, 20:00 - 09:00)
-    if _config.silent_start > _config.silent_end:
-        return current_hour >= _config.silent_start or current_hour < _config.silent_end
+    if start > end:
+        return current_hour >= start or current_hour < end
 
     # Период в пределах одних суток
-    return _config.silent_start <= current_hour < _config.silent_end
+    return start <= current_hour < end
 
 
 def is_startup_muted() -> bool:
@@ -257,7 +264,17 @@ def start_delivery_queue():
 
     if _outbox is None:
         _outbox = AlertQueue(DATA_DIR / "alert_queue.db", _deliver_job, _still_allowed)
-        _outbox.start()
+        if service_runtime.role == "all":
+            _outbox.start()
+        elif service_runtime.role == "telegram":
+            _outbox.start(("telegram",))
+
+
+def start_matrix_delivery(sender):
+    if _outbox is None:
+        raise RuntimeError("Matrix delivery requires the queue")
+    _outbox.send = sender
+    _outbox.start(("matrix",))
 
 
 def mark_server_recovered(ip):
@@ -337,7 +354,9 @@ def _enqueue(
         for channel in ("telegram", "matrix"):
             for address in target[channel]:
                 if channel == "matrix":
-                    if not (_matrix_homeserver and _matrix_access_token):
+                    if not _matrix_homeserver or (
+                        not _matrix_access_token and service_runtime.role == "all"
+                    ):
                         continue
                     address = address or _matrix_room_id
                 if address:
@@ -867,7 +886,7 @@ def get_alert_stats() -> Dict[str, Any]:
         "total_today": len(today_alerts),
         "by_type": by_type,
         "silent_mode": is_silent_time(),
-        "silent_override": _silent_override,
+        "silent_override": get_silent_override(),
     }
 
 

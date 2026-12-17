@@ -1,11 +1,11 @@
 """
 /core/config_manager.py
-Server Monitoring System v9.0.8
+Server Monitoring System v9.0.9
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Configuration Manager
 Система мониторинга серверов
-Версия: 9.0.8
+Версия: 9.0.9
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Менеджер конфигурации
@@ -507,7 +507,9 @@ class ConfigManager:
         Returns:
             Значение настройки
         """
-        if use_cache and key in self._cache:
+        from lib import service_runtime
+
+        if use_cache and service_runtime.role == "all" and key in self._cache:
             return self._cache[key]
         try:
             conn = self.get_connection()

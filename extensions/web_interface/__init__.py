@@ -1,11 +1,11 @@
 """
 /extensions/web_interface/__init__.py
-Server Monitoring System v9.0.8
+Server Monitoring System v9.0.9
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Web interface
 Система мониторинга серверов
-Версия: 9.0.8
+Версия: 9.0.9
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Веб-интерфейс
@@ -3001,11 +3001,11 @@ def _execute_mobile_control_action(action: str, user_id=None):
         return False, f"monitor core unavailable: {e}", "failed", None
 
     if action == "pause_monitoring":
-        monitor_core.monitoring_active = False
+        monitor_core.set_monitoring_active(False)
         return True, "Мониторинг приостановлен", "applied", None
 
     if action == "resume_monitoring":
-        monitor_core.monitoring_active = True
+        monitor_core.set_monitoring_active(True)
         return True, "Мониторинг возобновлен", "applied", None
 
     if action == "send_morning_report":
@@ -3952,6 +3952,7 @@ def v1_control_status():
     import core.monitor_core as monitor_core
 
     monitoring_active = bool(getattr(monitor_core, "monitoring_active", True))
+    from lib import service_runtime
     silent_active = bool(monitor_core.is_silent_time())
     silent_override = monitor_core.get_silent_override()
 
@@ -3967,6 +3968,7 @@ def v1_control_status():
             {
                 "request_id": request_id,
                 "monitoring_active": monitoring_active,
+                "services": service_runtime.status(),
                 "monitoring_status": "active" if monitoring_active else "paused",
                 "silent_active": silent_active,
                 "silent_mode": silent_mode,
@@ -11254,7 +11256,7 @@ def api_manage_servers():
         return jsonify({"success": True, "message": "Сервер удален"})
 
 
-def start_web_server():
+def start_web_server(*, start_scheduler=True):
     """Запускает веб-сервер"""
     # Читаем bind-хост/порт из БД на момент старта, а не из импортированных
     # на уровне модуля констант (они могли устареть после правки настроек).
@@ -11266,7 +11268,7 @@ def start_web_server():
     bind_host = _web_host or WEB_HOST
     bind_port = _web_port or WEB_PORT
 
-    if extension_manager.is_extension_enabled(SUPPLIER_STOCK_EXTENSION_ID):
+    if start_scheduler and extension_manager.is_extension_enabled(SUPPLIER_STOCK_EXTENSION_ID):
         try:
             start_supplier_stock_scheduler()
         except Exception as e:
@@ -11276,6 +11278,8 @@ def start_web_server():
     try:
         app.run(host=bind_host, port=bind_port, debug=False, use_reloader=False)
     except OSError as e:
+        if not start_scheduler:
+            raise
         # Невозможно привязаться к указанному хосту (неверный/недоступный IP в
         # «Хост (bind)») — сервер-поток молча умрёт, BFF станет недоступен и
         # мобильный клиент получит HTTP 502. Падаем на 0.0.0.0, чтобы интерфейс

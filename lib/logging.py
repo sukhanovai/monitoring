@@ -1,11 +1,11 @@
 """
 /lib/logging.py
-Server Monitoring System v9.0.8
+Server Monitoring System v9.0.9
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Unified logging system
 Система мониторинга серверов
-Версия: 9.0.8
+Версия: 9.0.9
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Единая система логирования
@@ -13,6 +13,7 @@ Unified logging system
 
 import logging
 import logging.handlers
+import os
 from datetime import datetime
 from pathlib import Path
 from typing import Optional
@@ -38,6 +39,9 @@ except Exception:
     LOG_BACKUP_COUNT = 5
 
 DEBUG_LOG_FILE = Path(DEBUG_LOG_FILE) if "DEBUG_LOG_FILE" in globals() else LOG_DIR / "debug.log"
+_role = os.getenv("COMDONE_LOG_ROLE")
+if _role in {"core","api","telegram","matrix"}:
+    DEBUG_LOG_FILE = LOG_DIR / f"debug-{_role}.log"
 BOT_LOG_FILE = Path(BOT_LOG_FILE) if "BOT_LOG_FILE" in globals() else LOG_DIR / "bot.log"
 MONITOR_LOG_FILE = (
     Path(MONITOR_LOG_FILE) if "MONITOR_LOG_FILE" in globals() else LOG_DIR / "monitor.log"

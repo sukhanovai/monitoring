@@ -1,11 +1,11 @@
 """
 /modules/mail_parts/parsers/zfs.py
-Server Monitoring System v9.0.8
+Server Monitoring System v9.0.9
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 ZfsBackupParserMixin — часть BackupProcessor (PR6c серии оптимизации).
 Система мониторинга серверов
-Версия: 9.0.8
+Версия: 9.0.9
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Mixin ZfsBackupParserMixin; объединяется с другими mixin'ами в BackupProcessor.

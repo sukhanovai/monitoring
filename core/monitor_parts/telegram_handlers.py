@@ -1,12 +1,12 @@
 """
 /core/monitor_parts/telegram_handlers.py
-Server Monitoring System v9.0.8
+Server Monitoring System v9.0.9
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Telegram callback / command handlers extracted from core/monitor_core.py
 (PR5b серии оптимизации).
 Система мониторинга серверов
-Версия: 9.0.8
+Версия: 9.0.9
 Автор: Александр Суханов (c)
 Лицензия: MIT
 ~30 handler-функций UI Telegram-бота, выделенных из монолитного
@@ -152,11 +152,16 @@ def monitor_status(update, context):
         config = get_config()
         next_check = datetime.now() + timedelta(seconds=config.CHECK_INTERVAL)
 
+        from lib import service_runtime
+
+        cycle = service_runtime.read("last_cycle")
+        last_check = datetime.fromtimestamp(cycle) if cycle else state.last_check_time
+
         message = (
             f"📊 *Статус мониторинга*\n\n"
             f"**Состояние:** {status}\n"
             f"**Режим:** {silent_status_text}\n\n"
-            f"⏰ Последняя проверка: {state.last_check_time.strftime('%H:%M:%S')}\n"
+            f"⏰ Последняя проверка: {last_check.strftime('%H:%M:%S')}\n"
             f"⏳ Следующая проверка: {next_check.strftime('%H:%M:%S')}\n"
             f"🔢 Всего серверов: {len(state.servers)}\n"
             f"🟢 Доступно: {up_count}\n"
