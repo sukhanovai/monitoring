@@ -1,11 +1,11 @@
 """
 /bot/menu/handlers.py
-Server Monitoring System v9.0.6
+Server Monitoring System v9.0.7
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Bot menu handlers
 Система мониторинга серверов
-Версия: 9.0.6
+Версия: 9.0.7
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Обработчики меню бота
@@ -482,9 +482,7 @@ def fix_monitor_command(update, context):
             update.message.reply_text("✅ Статус сервера мониторинга исправлен")
 
             # Отправляем уведомление
-            from telegram import Bot
-
-            bot = Bot(token=config.TELEGRAM_TOKEN)
+            bot = context.bot
             for chat_id in config.CHAT_IDS:
                 bot.send_message(
                     chat_id=chat_id, text="🔧 Статус сервера мониторинга принудительно исправлен"

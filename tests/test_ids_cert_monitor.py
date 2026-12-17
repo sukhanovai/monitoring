@@ -571,7 +571,11 @@ def test_state_survives_new_connection(db) -> None:
     assert mod.get_open_problems(db)[0]["problem_key"] == KEY_INTRUSION
 
 
-def test_status_lines_for_tile(db) -> None:
+def test_status_lines_for_tile(db, monkeypatch) -> None:
+    from functools import partial
+
+    # История и плитка должны смотреть на один 30-дневный интервал фикстуры.
+    monkeypatch.setattr(mod, "get_history", partial(mod.get_history, now=T0 + timedelta(minutes=30)))
     assert "Писем IDS/CERT ещё не было" in "\n".join(mod.build_status_lines(db))
     mail(db, "IDS OK sr-pve2 CT101 HEARTBEAT findings=0 zimbra=0 lastrun=3m", T0)
     mail(db, "IDS CRIT sr-pve2 CT101 INTRUSION n=1 types=UID0", T0 + timedelta(minutes=1))

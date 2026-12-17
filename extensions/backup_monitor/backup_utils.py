@@ -1,11 +1,11 @@
 """
 /extensions/backup_monitor/backup_utils.py
-Server Monitoring System v9.0.6
+Server Monitoring System v9.0.7
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Utilities for working with backups
 Система мониторинга серверов
-Версия: 9.0.6
+Версия: 9.0.7
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Утилиты для работы с бэкапами

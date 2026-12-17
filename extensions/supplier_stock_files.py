@@ -1,11 +1,11 @@
 """
 /extensions/supplier_stock_files.py
-Server Monitoring System v9.0.6
+Server Monitoring System v9.0.7
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Supplier stock files downloader
 Система мониторинга серверов
-Версия: 9.0.6
+Версия: 9.0.7
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Получение файлов остатков поставщиков

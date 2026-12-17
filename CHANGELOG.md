@@ -1,3 +1,9 @@
+## [9.0.7] - 2026-12-18
+
+### Added
+- RU: Telegram поддерживает основной и резервный SOCKS5 с автоматическим возвратом. Уведомления Matrix и Telegram отправляются параллельно. Состояние маршрутов доступно через API настроек бота.
+- EN: Telegram supports automatic SOCKS5 failover and failback. Matrix and Telegram alerts run in parallel. Bot settings expose route health.
+
 ## [9.0.6] - 2026-12-11
 
 ### Fixed

@@ -1,12 +1,12 @@
 """
 /core/monitor_parts/lifecycle.py
-Server Monitoring System v9.0.6
+Server Monitoring System v9.0.7
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Main monitoring loop entry-point extracted from core/monitor_core.py
 (PR5 серии оптимизации).
 Система мониторинга серверов
-Версия: 9.0.6
+Версия: 9.0.7
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Жизненный цикл монитора: однократная инициализация бота/state, затем
@@ -74,7 +74,9 @@ def start_monitoring() -> None:
 
     from telegram import Bot
 
-    state.bot = Bot(token=config.TELEGRAM_TOKEN)
+    from lib.telegram_transport import make_request
+
+    state.bot = Bot(token=config.TELEGRAM_TOKEN, request=make_request())
     ensure_alerts_config()
     init_telegram_bot(state.bot, config.CHAT_IDS)
 

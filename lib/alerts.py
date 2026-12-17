@@ -1,11 +1,11 @@
 """
 /lib/alerts.py
-Server Monitoring System v9.0.6
+Server Monitoring System v9.0.7
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Unified alert system
 Система мониторинга серверов
-Версия: 9.0.6
+Версия: 9.0.7
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Единая система оповещений
@@ -249,6 +249,50 @@ def _resolve_delivery_targets(
     return targets
 
 
+def _deliver_channels(targets, message, alert_type, telegram_html, markup, matrix_html, menu):
+    """Run independent channel batches, preserving confirmed delivery semantics."""
+
+    def deliver(channel):
+        successes = 0
+        errors = []
+        for target in targets:
+            user = target.get("user")
+            suffix = f" ({user['username']})" if user else ""
+            if channel == "Telegram":
+                destinations = [target["telegram"]] if _telegram_bot and target["telegram"] else []
+            else:
+                destinations = target["matrix"]
+            for destination in destinations:
+                try:
+                    if channel == "Telegram":
+                        ok = _send_telegram_alert(
+                            message,
+                            alert_type,
+                            html=telegram_html,
+                            reply_markup=markup,
+                            chat_ids=None if target.get("common") else destination,
+                        )
+                    else:
+                        ok = _send_matrix_alert(
+                            message, attach_menu_button=menu, html=matrix_html, room_id=destination
+                        )
+                except Exception as exc:
+                    error_log(f"{channel}: {type(exc).__name__}")
+                    ok = False
+                if ok:
+                    successes += 1
+                elif destination is not None or _matrix_room_id:
+                    errors.append(f"{channel}{suffix}: ошибка отправки")
+        return successes, errors
+
+    with ThreadPoolExecutor(max_workers=2, thread_name_prefix="alert-channel") as pool:
+        telegram = pool.submit(deliver, "Telegram")
+        matrix = pool.submit(deliver, "Matrix")
+        tg_count, tg_errors = telegram.result()
+        mx_count, mx_errors = matrix.result()
+    return bool(tg_count or mx_count), tg_errors + mx_errors
+
+
 def send_alert(
     message: str,
     alert_type: str = "info",
@@ -325,50 +369,19 @@ def send_alert(
         f"chats={len(_chat_ids) if _chat_ids else 0} len={len(full_message)}"
     )
 
-    if targets:
-        # Персональная доставка: каждому — в его каналы.
-        for target in targets:
-            user = target["user"]
-            if _telegram_bot and target["telegram"]:
-                telegram_sent = _send_telegram_alert(
-                    full_message,
-                    alert_type,
-                    html=telegram_html,
-                    reply_markup=telegram_reply_markup,
-                    chat_ids=target["telegram"],
-                )
-                if telegram_sent:
-                    sent = True
-                else:
-                    errors.append(f"Telegram ({user['username']}): ошибка отправки")
-            for room_id in target["matrix"]:
-                matrix_sent = _send_matrix_alert(
-                    full_message,
-                    attach_menu_button=attach_menu_button,
-                    html=matrix_html,
-                    room_id=room_id,
-                )
-                if matrix_sent:
-                    sent = True
-                else:
-                    errors.append(f"Matrix ({user['username']}): ошибка отправки")
-    elif user_ids is None:
-        # Однопользовательский режим: общий список чатов и общая комната.
-        if _telegram_bot and _chat_ids:
-            telegram_sent = _send_telegram_alert(
-                full_message, alert_type, html=telegram_html, reply_markup=telegram_reply_markup
-            )
-            debug_log(f"📬 Результат Telegram отправки: {'успех' if telegram_sent else 'ошибка'}")
-            if telegram_sent:
-                sent = True
-            else:
-                errors.append("Telegram: ошибка отправки")
-
-        matrix_sent = _send_matrix_alert(
-            full_message, attach_menu_button=attach_menu_button, html=matrix_html
+    delivery = targets
+    if not targets and user_ids is None:
+        delivery = [{"telegram": _chat_ids, "matrix": [None], "common": True}]
+    if delivery:
+        sent, errors = _deliver_channels(
+            delivery,
+            full_message,
+            alert_type,
+            telegram_html,
+            telegram_reply_markup,
+            matrix_html,
+            attach_menu_button,
         )
-        if matrix_sent:
-            sent = True
     else:
         debug_log("🔕 Нет подходящих получателей — сообщение не отправлено")
 
@@ -418,24 +431,15 @@ def send_personal_message(
         c["channel_ref"] for c in channels if c["channel_type"] == CHANNEL_MATRIX and c["enabled"]
     ]
 
-    sent = False
-    if _telegram_bot and telegram_chats:
-        if _send_telegram_alert(
-            message,
-            "info",
-            html=telegram_html,
-            reply_markup=telegram_reply_markup,
-            chat_ids=telegram_chats,
-        ):
-            sent = True
-    for room_id in matrix_rooms:
-        if _send_matrix_alert(
-            message,
-            attach_menu_button=attach_menu_button,
-            html=matrix_html,
-            room_id=room_id,
-        ):
-            sent = True
+    sent, _ = _deliver_channels(
+        [{"telegram": telegram_chats, "matrix": matrix_rooms}],
+        message,
+        "info",
+        telegram_html,
+        telegram_reply_markup,
+        matrix_html,
+        attach_menu_button,
+    )
     return sent
 
 
