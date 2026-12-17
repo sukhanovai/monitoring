@@ -1,0 +1,19 @@
+[Unit]
+Description=ComDone Telegram SSH SOCKS tunnel (%i)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=root
+EnvironmentFile=/etc/comdone/tunnel-%i.env
+ExecStart=/usr/bin/ssh -F /dev/null -N -T -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UpdateHostKeys=no -o UserKnownHostsFile=/root/.ssh/known_hosts -o ExitOnForwardFailure=yes -o ConnectTimeout=10 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -i /root/.ssh/id_ed25519 -D 127.0.0.1:${PORT} ${DESTINATION}
+Restart=always
+RestartSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=read-only
+CapabilityBoundingSet=
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

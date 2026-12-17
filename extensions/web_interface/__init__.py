@@ -1,11 +1,11 @@
 """
 /extensions/web_interface/__init__.py
-Server Monitoring System v9.0.6
+Server Monitoring System v9.0.7
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Web interface
 Система мониторинга серверов
-Версия: 9.0.6
+Версия: 9.0.7
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Веб-интерфейс
@@ -9029,9 +9029,12 @@ def v1_get_settings_bot():
 
     token = settings_manager.get_setting("TELEGRAM_TOKEN", "")
 
+    from lib.telegram_transport import status as telegram_status
+
     response = {
         "request_id": request_id,
         "settings": {
+            "telegram_transport": telegram_status(),
             "telegram_chat_id": chat_ids[0] if chat_ids else "",
             "telegram_chat_ids": chat_ids,
             "masked_token": _mask_secret(token),
@@ -9370,13 +9373,16 @@ def v1_settings_bot_matrix():
 def _telegram_bot_test(token):
     import requests as _requests
 
-    url = f"https://api.telegram.org/bot{token}/getMe"
+    from lib.telegram_transport import get_me
+
     try:
-        resp = _requests.get(url, timeout=10)
+        resp = get_me(token)
     except _requests.exceptions.Timeout:
         return False, "timeout: Telegram API не ответил за 10 c", None
-    except _requests.exceptions.RequestException as exc:
-        return False, f"network: {exc}", None
+    except _requests.exceptions.RequestException:
+        return False, "network: ошибка подключения к Telegram API", None
+    except ValueError:
+        return False, "Некорректный порт SOCKS5 для Telegram", None
 
     try:
         data = resp.json()

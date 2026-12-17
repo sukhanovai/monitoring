@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
 /main.py
-Server Monitoring System v9.0.6
+Server Monitoring System v9.0.7
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Main launch module
 Система мониторинга серверов
-Версия: 9.0.6
+Версия: 9.0.7
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Основной модуль запуска
@@ -203,7 +203,17 @@ def main(args: argparse.Namespace):
         Updater,
     )
 
-    updater = Updater(token=bot_token, use_context=True)
+    from lib.telegram_transport import make_request, request_options, routes
+
+    selector = routes()
+    if selector:
+        from telegram.ext import ExtBot
+
+        updater = Updater(bot=ExtBot(token=bot_token, request=make_request()), use_context=True)
+        if not args.dry_run:
+            threading.Thread(target=selector.run, name="telegram-routes", daemon=True).start()
+    else:
+        updater = Updater(token=bot_token, use_context=True, request_kwargs=request_options())
     dispatcher = updater.dispatcher
 
     def telegram_error_handler(update, context):

@@ -144,11 +144,12 @@ def test_send_alert_delivers_to_personal_channels(alerts_module, monkeypatch):
     monkeypatch.setattr(alerts_module, "_resolve_delivery_targets", lambda *a, **k: targets)
 
     assert alerts_module.send_alert("тест", force=True, category="availability") is True
-    assert sent == [
+    # Порядок внутри канала сохраняется, разные каналы работают параллельно.
+    assert [item for item in sent if item[0] == "telegram"] == [
         ("telegram", ("111",)),
-        ("matrix", "!ivan:example.org"),
         ("telegram", ("222",)),
     ]
+    assert [item for item in sent if item[0] == "matrix"] == [("matrix", "!ivan:example.org")]
 
 
 def test_send_alert_falls_back_to_common_channels(alerts_module, monkeypatch):
@@ -157,7 +158,7 @@ def test_send_alert_falls_back_to_common_channels(alerts_module, monkeypatch):
     monkeypatch.setattr(alerts_module, "_resolve_delivery_targets", lambda *a, **k: [])
 
     assert alerts_module.send_alert("тест", force=True) is True
-    assert sent == [("telegram", None), ("matrix", None)]
+    assert sorted(sent) == [("matrix", None), ("telegram", None)]
 
 
 def test_send_alert_with_explicit_recipients_does_not_broadcast(alerts_module, monkeypatch):

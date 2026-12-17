@@ -1,6 +1,6 @@
 # ComDone — установка, настройка и обновление
 
-Server Monitoring System v9.0.6
+Server Monitoring System v9.0.7
 
 Пошаговая инструкция для развёртывания ComDone на своём сервере: от чистой
 системы до работающих Telegram-бота, Matrix-бота, веб-панели и
@@ -201,8 +201,14 @@ ReadWritePaths=/opt/monitoring /opt/monitoring/data /root/.ssh /run/samba
 WantedBy=multi-user.target
 ```
 
-Если исходящий трафик идёт через прокси, замените `ExecStart` на
-`ExecStart=/usr/bin/proxychains4 -q /opt/monitoring/venv/bin/python /opt/monitoring/main.py`.
+Если прокси нужен только Telegram, добавьте в раздел `[Service]` строку
+`Environment=COMDONE_TELEGRAM_SOCKS_PORT=1082`, указав порт работающего
+локального SOCKS5. Запускайте Python напрямую. Обёртка proxychains4
+влияет также на Matrix и сетевые проверки. Проверяйте доступ к Telegram
+через выбранный порт до переключения. Без переменной сохраняется прежнее
+поведение. Для резервного маршрута укажите также
+`Environment=COMDONE_TELEGRAM_BACKUP_PORT=1083`.
+См. [проверку и переключение маршрутов](telegram_socks.md).
 
 ```bash
 sudo systemctl daemon-reload
@@ -487,7 +493,7 @@ sudo systemctl start server-monitor mail-monitor
 
 | Симптом | Что проверить |
 |---|---|
-| Бот молчит | `journalctl -u server-monitor -n 100`; токен в `settings.db`; доступ к `api.telegram.org` (при необходимости `proxychains4`) |
+| Бот молчит | Проверить `journalctl -u server-monitor -n 100`, токен в `settings.db` и доступ к `api.telegram.org` через настроенный SOCKS5 |
 | `409 Conflict` от Telegram | этот же токен используется вторым процессом — остановите его |
 | Android: «Нет соединения с API» | Base URL и порт, файрвол, `curl` из раздела 6.3 |
 | Android: ошибка TLS | срок и имя сертификата, дата и время на телефоне |
