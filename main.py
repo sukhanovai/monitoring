@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
 /main.py
-Server Monitoring System v9.0.7
+Server Monitoring System v9.0.8
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Main launch module
 Система мониторинга серверов
-Версия: 9.0.7
+Версия: 9.0.8
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Основной модуль запуска
@@ -246,6 +246,11 @@ def main(args: argparse.Namespace):
         logger.warning(f"⚠️ Не удалось инициализировать алерты: {e}")
 
     logger.info("✅ Telegram бот инициализирован")
+    if not args.dry_run and os.environ.get("COMDONE_ALERT_QUEUE", "1") != "0":
+        from lib.alerts import start_delivery_queue
+
+        start_delivery_queue()
+        logger.info("Очередь уведомлений Telegram и Matrix запущена")
 
     # ------------------------------------------------------------------
     # 4. Команды бота

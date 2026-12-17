@@ -1,11 +1,11 @@
 """
 /lib/matrix_commands.py
-Server Monitoring System v9.0.7
+Server Monitoring System v9.0.8
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Incoming commands from Matrix (sync + router + ACL + audit + reaction buttons + E2EE).
 Система мониторинга серверов
-Версия: 9.0.7
+Версия: 9.0.8
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Входящие команды из Matrix (sync + router + ACL + аудит + кнопки-реакции + E2EE).
@@ -2930,6 +2930,7 @@ class MatrixCommandBot:
             "🆘 Краткая справка Matrix command-bot:\n\n"
             "• !menu или !start — главное меню с кнопками-реакциями\n"
             "• !status — доступность всех серверов\n"
+            "• !history — история уведомлений комнаты\n"
             "• !check <имя|ip> — точечная проверка доступности сервера\n"
             "• !report — утренний/сводный отчёт\n"
             "• !report config — состав отчёта (какие расширения включать)\n"
@@ -3040,6 +3041,10 @@ class MatrixCommandBot:
         ext_item = _EXT_ITEM_BY_COMMAND.get(command)
         if ext_item is not None:
             return command, await self._run_extension_command(ext_item)
+        if command == "!history":
+            from lib.alerts import queue_history
+
+            return command, queue_history("matrix", room_id, normalized.partition(" ")[2])
         if command == "!status":
             return command, await self._handle_status()
         if command == "!check":

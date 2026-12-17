@@ -22,7 +22,9 @@ object ServerCapabilities {
     const val API_BASELINE = "9.0.0"
 
     /** Путь эндпоинта (как в аннотации MonitoringApi) → метка возможности. */
-    val ENDPOINT_CAPABILITIES: Map<String, String> = emptyMap()
+    val ENDPOINT_CAPABILITIES: Map<String, String> = mapOf(
+        "GET /v1/notifications/history" to "notification_history",
+    )
 
     fun supports(serverCapabilities: Set<String>, capability: String): Boolean =
         capability in serverCapabilities
