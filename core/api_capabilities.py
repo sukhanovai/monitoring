@@ -1,11 +1,11 @@
 """
 /core/api_capabilities.py
-Server Monitoring System v9.0.7
+Server Monitoring System v9.0.8
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Mobile API compatibility contract: baseline version and capability tags.
 Система мониторинга серверов
-Версия: 9.0.7
+Версия: 9.0.8
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Контракт совместимости мобильного API (сервер ↔ Android-клиент ComDone).
@@ -29,6 +29,4 @@ from __future__ import annotations
 
 API_BASELINE = "9.0.0"
 
-# Метки возможностей, добавленных после API_BASELINE. Пока пусто: всё
-# текущее API входит в baseline 9.0.0.
-API_CAPABILITIES: tuple[str, ...] = ()
+API_CAPABILITIES: tuple[str, ...] = ("notification_history",)

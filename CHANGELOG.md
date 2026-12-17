@@ -1,3 +1,9 @@
+## [9.0.8] - 2026-12-18
+
+### Added
+- RU: Оповещения и отчёты Telegram и Matrix сохраняются в SQLite и доставляются независимо по каждому адресу. Добавлены повторные попытки, сводка после простоя и команды истории /history и !history.
+- EN: Telegram and Matrix alerts and reports now use a persistent SQLite queue per destination, with retries, recovery summaries and history via /history and !history.
+
 ## [9.0.7] - 2026-12-18
 
 ### Added

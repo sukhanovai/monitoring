@@ -1,11 +1,11 @@
 """
 /core/monitor.py
-Server Monitoring System v9.0.7
+Server Monitoring System v9.0.8
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Core monitoring module
 Система мониторинга серверов
-Версия: 9.0.7
+Версия: 9.0.8
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Основной модуль мониторинга
@@ -173,6 +173,10 @@ class Monitor:
             status: Текущий статус
             current_time: Текущее время
         """
+        if status.get("alert_sent") or not status.get("checked_up"):
+            from lib.alerts import mark_server_recovered
+
+            mark_server_recovered(ip)
         if status.get("alert_sent"):
             downtime_start = status.get("downtime_start")
             downtime = 0
@@ -183,11 +187,12 @@ class Monitor:
             if downtime > 0:
                 message += f" (простой: {int(downtime // 60)} мин {int(downtime % 60)} сек)"
 
-            send_alert(message, category="availability")
+            send_alert(message, category="availability", metadata={"server": ip, "down": False})
 
         # Обновляем статус
         self.server_status[ip] = {
             "last_up": current_time,
+            "checked_up": True,
             "alert_sent": False,
             "name": status.get("name"),
             "type": status.get("type"),
@@ -213,7 +218,8 @@ class Monitor:
             message = f"🚨 {status.get('name')} ({ip}) не отвечает"
             message += f" ({int(downtime // 60)} мин {int(downtime % 60)} сек)"
 
-            send_alert(message, alert_type="critical", category="availability")
+            send_alert(message, alert_type="critical", category="availability",
+                       metadata={"server": ip, "down": True})
             self.server_status[ip]["alert_sent"] = True
             return True
 
@@ -455,7 +461,7 @@ class Monitor:
             self.last_report_date = today
             self.sent_collection_slots.add(slot_key)
             self._persist_sent_collection_slot(slot_key, today)
-            debug_log("✅ Утренний отчет отправлен")
+            debug_log("✅ Утренний отчёт принят к отправке")
 
             # Короткая пауза, чтобы не запускать повторно в ту же секунду
             time.sleep(2)

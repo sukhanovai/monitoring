@@ -1,11 +1,11 @@
 """
 /app/modules/morning_report.py
-Server Monitoring System v9.0.7
+Server Monitoring System v9.0.8
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Morning Report Module
 Система мониторинга серверов
-Версия: 9.0.7
+Версия: 9.0.8
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Модуль утреннего отчета
@@ -1332,6 +1332,7 @@ class MorningReport:
                 sent_ok = send_alert(
                     message,
                     force=True,
+                    report=True,
                     attach_menu_button=True,
                     telegram_html=telegram_html,
                     telegram_reply_markup=telegram_markup,
@@ -1339,7 +1340,7 @@ class MorningReport:
                 )
 
                 if sent_ok:
-                    debug_log(f"✅ Отчет отправлен ({kind})")
+                    debug_log(f"✅ Отчёт принят к отправке ({kind})")
                 else:
                     debug_log(
                         f"❌ Отчет не доставлен ({kind}): канал отправки вернул sent=False"
@@ -1373,7 +1374,7 @@ class MorningReport:
                 else:
                     debug_log(f"❌ Отчёт не доставлен пользователю {user['username']}")
 
-            debug_log(f"📊 Отчет ({kind}) доставлен {delivered}/{len(recipients)} получателям")
+            debug_log(f"📊 Отчёт ({kind}) принят к отправке для {delivered}/{len(recipients)} получателей")
             return delivered > 0
         except Exception as e:
             debug_log(f"❌ Ошибка отправки отчета: {e}")

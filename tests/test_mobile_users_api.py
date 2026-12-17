@@ -48,6 +48,30 @@ def _device_token(web, subject: str, device_id: str) -> str:
     return token
 
 
+def test_notification_history_scoped_and_paginated(api, tmp_path, monkeypatch):
+    from lib import alerts
+    from lib.alert_queue import AlertQueue
+
+    web, registry, client = api
+    path = "/v1/notifications/history"
+    assert client.get(path).status_code == 401
+    assert client.get(path, headers=_auth()).status_code == 403
+    user = registry.create_user("test-history")
+    registry.link_channel(user["id"], "mobile", "dev-history")
+    auth = _auth(_device_token(web, "test-history", "dev-history"))
+    queue = AlertQueue(tmp_path / "events.db", None, None)
+    monkeypatch.setattr(alerts, "_outbox", queue)
+    for i in range(51):
+        queue.enqueue({"message": str(i)}, [("telegram", "123", user["id"])])
+    queue.enqueue({"message": "secret"}, [("telegram", "456", user["id"] + 1)])
+    result = client.get(path, headers=auth).get_json()
+    assert len(result["items"]) == 50 and result["items"][0]["body"] == "50"
+    assert "queue" not in result
+    page = client.get(path, headers=auth, query_string={"before": result["next_before"]})
+    assert [item["body"] for item in page.get_json()["items"]] == ["0"]
+    assert client.get(path + "?before=invalid", headers=auth).status_code == 400
+
+
 def test_me_returns_catalog_for_unlinked_device(api):
     """Непривязанное устройство: user = null, справочники всё равно есть."""
     _web, _registry, client = api

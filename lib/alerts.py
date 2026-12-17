@@ -1,11 +1,11 @@
 """
 /lib/alerts.py
-Server Monitoring System v9.0.7
+Server Monitoring System v9.0.8
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Unified alert system
 Система мониторинга серверов
-Версия: 9.0.7
+Версия: 9.0.8
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Единая система оповещений
@@ -39,6 +39,7 @@ _logger = setup_logging("alerts")
 
 # Глобальные переменные
 _telegram_bot = None
+_outbox = None
 _chat_ids = []
 _matrix_homeserver = ""
 _matrix_access_token = ""
@@ -249,6 +250,128 @@ def _resolve_delivery_targets(
     return targets
 
 
+def start_delivery_queue():
+    global _outbox
+    from config.settings import DATA_DIR
+    from lib.alert_queue import AlertQueue
+
+    if _outbox is None:
+        _outbox = AlertQueue(DATA_DIR / "alert_queue.db", _deliver_job, _still_allowed)
+        _outbox.start()
+
+
+def mark_server_recovered(ip):
+    if _outbox:
+        _outbox.recovered(ip)
+
+
+def _still_allowed(row):
+    from core.users import user_registry
+
+    channel, address = row["channel"], row["address"]
+    body = row["body"]
+    if channel == "matrix" and body.get("homeserver") != _matrix_homeserver:
+        return False
+    if row["owner"] is None:
+        legacy = _chat_ids if channel == "telegram" else [_matrix_room_id]
+        return not user_registry.list_users() and address in map(str, legacy)
+    user = user_registry.resolve_user(channel, address)
+    if not user or not user["enabled"] or user["id"] != row["owner"]:
+        return False
+    if body.get("report"):
+        return user_registry.wants_report(user["id"])
+    if not user_registry.wants_alert(user["id"], body["level"], body["category"], True):
+        return False
+    if not should_send_alert(body["level"], body["force"]) or not user_registry.wants_alert(
+        user["id"], body["level"], body["category"], body["force"]
+    ):
+        return None  # Temporarily quiet, keep pending.
+    return True
+
+
+def _deliver_job(channel, address, body, txn):
+    if channel == "matrix":
+        return _send_matrix_alert(
+            body["message"],
+            room_id=address,
+            html=body.get("matrix_html"),
+            attach_menu_button=body.get("menu", False),
+            transaction=txn,
+        )
+    markup = None
+    if body.get("report_payload"):
+        from modules.morning_report import build_report_keyboard, register_report_payload
+
+        payload = body["report_payload"]
+        markup = build_report_keyboard(register_report_payload(payload), payload)
+    elif body.get("markup"):
+        from telegram import InlineKeyboardMarkup
+
+        markup = InlineKeyboardMarkup.de_json(body["markup"], _telegram_bot)
+    return _send_telegram_alert(
+        body["message"],
+        body["level"],
+        html=body.get("telegram_html"),
+        reply_markup=markup,
+        chat_ids=[address],
+        queued=True,
+    )
+
+
+def _enqueue(
+    targets,
+    message,
+    level,
+    telegram_html,
+    markup,
+    matrix_html,
+    menu,
+    category,
+    force,
+    metadata,
+    report=False,
+):
+    recipients = []
+    for target in targets:
+        owner = target.get("user", {}).get("id")
+        for channel in ("telegram", "matrix"):
+            for address in target[channel]:
+                if channel == "matrix":
+                    if not (_matrix_homeserver and _matrix_access_token):
+                        continue
+                    address = address or _matrix_room_id
+                if address:
+                    recipients.append((channel, address, owner))
+    payload = None
+    if report and markup:
+        from modules.morning_report import get_report_payload
+
+        for buttons in markup.inline_keyboard:
+            for button in buttons:
+                data = button.callback_data or ""
+                if data.startswith("mrs|"):
+                    payload = get_report_payload(data.split("|")[1])
+                    break
+            if payload:
+                break
+    body = dict(
+        message=message,
+        level=level,
+        telegram_html=telegram_html,
+        matrix_html=matrix_html,
+        markup=markup.to_dict() if markup else None,
+        report_payload=payload,
+        menu=menu,
+        category=category,
+        force=force,
+        report=report,
+        homeserver=_matrix_homeserver,
+    )
+    if category == "availability" and metadata and "down" in metadata:
+        body.update(server=metadata.get("server"), down=metadata["down"])
+    return _outbox.enqueue(body, recipients)
+
+
 def _deliver_channels(targets, message, alert_type, telegram_html, markup, matrix_html, menu):
     """Run independent channel batches, preserving confirmed delivery semantics."""
 
@@ -305,6 +428,7 @@ def send_alert(
     matrix_html: Optional[str] = None,
     category: Optional[str] = None,
     user_ids: Optional[List[int]] = None,
+    report: bool = False,
 ) -> bool:
     """
     Универсальная функция отправки алертов
@@ -335,7 +459,7 @@ def send_alert(
             фолбэка на общие каналы не происходит.
 
     Returns:
-        True если сообщение отправлено успешно
+        True после записи в очередь или успешной синхронной отправки без очереди.
     """
     if not should_send_alert(alert_type, force):
         return False
@@ -361,7 +485,9 @@ def send_alert(
     sent = False
     errors = []
 
-    targets = _resolve_delivery_targets(alert_type, category, force, user_ids=user_ids)
+    targets = _resolve_delivery_targets(
+        alert_type, category, force, user_ids=user_ids, report=report
+    )
 
     debug_log(
         f"🔔 send_alert старт | type={alert_type} category={category or '—'} force={force} "
@@ -370,9 +496,29 @@ def send_alert(
     )
 
     delivery = targets
+    if not targets and user_ids is None and _outbox is not None:
+        from core.users import user_registry
+
+        if user_registry.list_users():
+            return False
     if not targets and user_ids is None:
         delivery = [{"telegram": _chat_ids, "matrix": [None], "common": True}]
-    if delivery:
+    queued = None
+    if delivery and _outbox is not None:
+        queued = _enqueue(
+            delivery,
+            full_message,
+            alert_type,
+            telegram_html,
+            telegram_reply_markup,
+            matrix_html,
+            attach_menu_button,
+            category,
+            force,
+            metadata,
+            report,
+        )
+    elif delivery:
         sent, errors = _deliver_channels(
             delivery,
             full_message,
@@ -392,6 +538,7 @@ def send_alert(
             "message": message,
             "type": alert_type,
             "sent": sent,
+            "queue_event": queued,
             "tags": tags or [],
             "category": category,
             "recipients": [t["user"]["username"] for t in targets],
@@ -400,7 +547,7 @@ def send_alert(
         }
     )
 
-    return sent
+    return bool(queued or sent)
 
 
 def send_personal_message(
@@ -431,6 +578,22 @@ def send_personal_message(
         c["channel_ref"] for c in channels if c["channel_type"] == CHANNEL_MATRIX and c["enabled"]
     ]
 
+    if _outbox is not None:
+        return bool(
+            _enqueue(
+                [{"user": {"id": user_id}, "telegram": telegram_chats, "matrix": matrix_rooms}],
+                message,
+                "info",
+                telegram_html,
+                telegram_reply_markup,
+                matrix_html,
+                attach_menu_button,
+                None,
+                True,
+                None,
+                report=True,
+            )
+        )
     sent, _ = _deliver_channels(
         [{"telegram": telegram_chats, "matrix": matrix_rooms}],
         message,
@@ -449,6 +612,7 @@ def _send_telegram_alert(
     html: Optional[str] = None,
     reply_markup: Optional[Any] = None,
     chat_ids: Optional[List[str]] = None,
+    queued: bool = False,
 ) -> bool:
     """
     Отправка алерта через Telegram
@@ -500,11 +664,19 @@ def _send_telegram_alert(
             except Exception as e:
                 # HTML не распарсился (спецсимволы в данных) — фолбэк на
                 # обычный текст, чтобы отчёт всё равно дошёл.
-                if chat_parse_mode == "HTML" and "parse entities" in str(e).lower():
+                if chat_parse_mode and "parse entities" in str(e).lower():
                     debug_log(f"⚠️ Telegram HTML не распарсился, фолбэк на текст: {e}")
                     chat_text = message
                     chat_parse_mode = None
                     continue
+                if queued:
+                    from telegram.error import BadRequest
+
+                    from lib.alert_queue import PermanentDeliveryError
+
+                    if isinstance(e, BadRequest):
+                        raise PermanentDeliveryError from e
+                    return False
                 if attempt >= _config.max_retries:
                     error_log(f"Ошибка отправки в чат {chat_id}: {e}")
                     return False
@@ -546,7 +718,7 @@ def _is_cooldown_active(message: str, check_period: int = None) -> bool:
 
     # Ищем похожие сообщения в истории
     for alert in reversed(_alert_history):
-        if alert["message"] == message and alert["sent"]:
+        if alert["message"] == message and (alert["sent"] or alert.get("queue_event")):
             alert_time = datetime.fromisoformat(alert["timestamp"]).timestamp()
             if now - alert_time < period:
                 return True
@@ -570,12 +742,56 @@ def _record_alert(alert_data: Dict[str, Any]) -> None:
         _alert_history = _alert_history[-_max_history_size:]
 
     # Логируем в файл для отладки
-    if alert_data.get("sent"):
+    if alert_data.get("queue_event"):
+        status = "В очереди"
+    elif alert_data.get("sent"):
         status = "✅ Отправлен"
     else:
         status = "❌ Не отправлен"
 
     debug_log(f"Алерт записан в историю: {alert_data['type']} - {status}")
+
+
+def queue_history(channel, address, cursor=""):
+    from core.users import user_registry
+
+    user = user_registry.resolve_user(channel, address)
+    if not _outbox or not user or not user["enabled"]:
+        return "История недоступна."
+    try:
+        before = int(cursor) if cursor else 2**63 - 1
+        if not 0 < before < 2**63:
+            raise ValueError
+    except ValueError:
+        return "Укажите номер из предыдущей страницы."
+    rows = _outbox.history(user["id"], before, 11, channel, str(address))
+    lines = ["История уведомлений"]
+    states = {
+        "failed": "отклонено",
+        "pending": "ожидает",
+        "retry": "повтор",
+        "sent": "доставлено",
+        "sending": "отправка",
+        "cancelled": "отменено",
+        "expired": "истекло",
+        "summarized": "в сводке",
+    }
+    for row in rows[:10]:
+        stamp = datetime.fromtimestamp(row["created"]).strftime("%d.%m %H:%M")
+        lines.append(f"{stamp} · {states[row['state']]} · {row['body'][:260]}")
+    if len(rows) > 10:
+        cmd = "/history" if channel == "telegram" else "!history"
+        lines.append(f"Далее — {cmd} {rows[9]['id']}")
+    return "\n".join(lines) if rows else "Уведомлений пока нет."
+
+
+def _refresh_delivery_stats():
+    if _outbox:
+        pending = [a for a in _alert_history if a.get("queue_event") and not a["sent"]]
+        sent = _outbox.acknowledged([a["queue_event"] for a in pending])
+        for alert in pending:
+            if alert["queue_event"] in sent:
+                alert["sent"] = True
 
 
 def get_alert_history(
@@ -592,6 +808,7 @@ def get_alert_history(
     Returns:
         Список алертов
     """
+    _refresh_delivery_stats()
     filtered_history = _alert_history
 
     if alert_type:
@@ -629,6 +846,7 @@ def get_alert_stats() -> Dict[str, Any]:
     now = datetime.now()
     today_start = datetime(now.year, now.month, now.day)
 
+    _refresh_delivery_stats()
     # Фильтруем алерты за сегодня
     today_alerts = [
         a for a in _alert_history if datetime.fromisoformat(a["timestamp"]) >= today_start
@@ -725,6 +943,7 @@ async def _send_matrix_alert_async(
     attach_menu_button: bool = False,
     html: Optional[str] = None,
     room_id: Optional[str] = None,
+    transaction: Optional[str] = None,
 ) -> bool:
     payload = _build_matrix_message_payload(message, buttons=buttons, html=html)
     target_room = room_id or _matrix_room_id
@@ -735,13 +954,15 @@ async def _send_matrix_alert_async(
             room_id=target_room,
             message_type="m.room.message",
             content=payload,
-            tx_id=uuid4().hex,
+            tx_id=transaction or uuid4().hex,
         )
         if (
             getattr(response, "transport_response", None)
             and response.transport_response.status >= 400
         ):
             debug_log(f"Matrix отправка не удалась: HTTP {response.transport_response.status}")
+            return False
+        if not getattr(response, "event_id", None):
             return False
         if attach_menu_button:
             event_id = getattr(response, "event_id", None)
@@ -779,6 +1000,7 @@ def _send_matrix_alert(
     attach_menu_button: bool = False,
     html: Optional[str] = None,
     room_id: Optional[str] = None,
+    transaction: Optional[str] = None,
 ) -> bool:
     """Отправляет уведомление в Matrix room, если канал настроен.
 
@@ -828,6 +1050,7 @@ def _send_matrix_alert(
                     attach_menu_button=attach_menu_button,
                     html=html,
                     room_id=target_room,
+                    transaction=transaction,
                 )
             )
             if sent:
@@ -838,7 +1061,7 @@ def _send_matrix_alert(
 
     try:
         encoded_room_id = quote(target_room, safe="")
-        txn_id = uuid4().hex
+        txn_id = transaction or uuid4().hex
         url = (
             f"{_matrix_homeserver}/_matrix/client/v3/rooms/"
             f"{encoded_room_id}/send/m.room.message/{txn_id}"

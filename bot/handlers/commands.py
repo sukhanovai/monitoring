@@ -1,11 +1,11 @@
 """
 /bot/handlers/commands.py
-Server Monitoring System v9.0.7
+Server Monitoring System v9.0.8
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Only commands, no inline buttons.
 Система мониторинга серверов
-Версия: 9.0.7
+Версия: 9.0.8
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Только команды, никаких inline-кнопок
@@ -35,7 +35,19 @@ def help_command(update, context):
         return
 
     update.message.reply_text(
-        "ℹ️ Используйте меню для управления мониторингом", parse_mode="Markdown"
+        "ℹ️ Используйте меню для управления мониторингом\n/history — история уведомлений чата",
+        parse_mode="Markdown",
+    )
+
+
+def history_command(update, context):
+    if not check_access(update):
+        deny_access(update)
+        return
+    from lib.alerts import queue_history
+
+    update.message.reply_text(
+        queue_history("telegram", update.effective_chat.id, " ".join(context.args))
     )
 
 

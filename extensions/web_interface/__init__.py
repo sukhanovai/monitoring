@@ -1,11 +1,11 @@
 """
 /extensions/web_interface/__init__.py
-Server Monitoring System v9.0.7
+Server Monitoring System v9.0.8
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Web interface
 Система мониторинга серверов
-Версия: 9.0.7
+Версия: 9.0.8
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Веб-интерфейс
@@ -9042,6 +9042,35 @@ def v1_get_settings_bot():
     }
     app.logger.info("GET /v1/settings/bot request_id=%s", request_id)
     return jsonify(response), 200
+
+
+@app.route("/v1/notifications/history", methods=["GET"])
+def v1_notification_history():
+    from lib.alerts import _outbox
+
+    request_id = str(uuid.uuid4())
+    ok, token = _validate_mobile_token(request.headers.get("Authorization"))
+    if not ok:
+        return _users_unauthorized(request_id)
+    user = _token_user(token)
+    if not user or not user["enabled"]:
+        return _users_forbidden(request_id)
+    try:
+        before = int(request.args.get("before", 2**63 - 1))
+        if not 0 < before < 2**63:
+            raise ValueError
+    except ValueError:
+        return _users_validation_error(request_id, "Invalid cursor")
+    items = _outbox.history(user["id"], before, 51) if _outbox else []
+    result = {
+        "enabled": _outbox is not None,
+        "items": items[:50],
+        "next_before": items[49]["id"] if len(items) > 50 else None,
+    }
+    if _outbox and _is_admin_token(token):
+        result["queue"] = _outbox.stats()
+        result["oldest_pending_seconds"] = _outbox.oldest_pending_seconds()
+    return jsonify(result), 200, {"Cache-Control": "no-store"}
 
 
 @app.route("/v1/settings/bot", methods=["PATCH"])
