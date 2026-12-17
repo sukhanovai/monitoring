@@ -1,11 +1,11 @@
 """
 /core/monitor.py
-Server Monitoring System v9.0.8
+Server Monitoring System v9.0.9
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Core monitoring module
 Система мониторинга серверов
-Версия: 9.0.8
+Версия: 9.0.9
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Основной модуль мониторинга
@@ -36,7 +36,6 @@ class Monitor:
 
     def __init__(self):
         """Инициализация мониторинга"""
-        self.monitoring_active = True
         self.silent_override = None
         self.server_status = {}
         self.servers = []
@@ -47,6 +46,18 @@ class Monitor:
         self.last_report_date = None
         self.last_collection_schedule_time = []
         self.sent_collection_slots = set()
+
+    @property
+    def monitoring_active(self):
+        from core.monitor_state import state
+
+        return state.monitoring_active
+
+    @monitoring_active.setter
+    def monitoring_active(self, value):
+        from core.monitor_state import state
+
+        state.monitoring_active = value
 
     def is_silent_time(self) -> bool:
         """
@@ -661,6 +672,9 @@ class Monitor:
                     except Exception as e:
                         debug_log(f"❌ Ошибка мониторинга {server.get('name')}: {e}")
 
+                from lib import service_runtime
+
+                service_runtime.write("last_cycle", time.time())
             # Ожидание перед следующей проверкой
             time.sleep(self._get_check_interval_seconds())
 

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
 /main.py
-Server Monitoring System v9.0.8
+Server Monitoring System v9.0.9
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Main launch module
 Система мониторинга серверов
-Версия: 9.0.8
+Версия: 9.0.9
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Основной модуль запуска
@@ -31,6 +31,12 @@ if str(BASE_DIR) not in sys.path:
 def build_arg_parser() -> argparse.ArgumentParser:
     """Создаёт парсер аргументов для CLI."""
     parser = argparse.ArgumentParser(description="Server Monitoring System")
+    parser.add_argument(
+        "--service",
+        choices=("all", "core", "api", "matrix", "telegram"),
+        default="all",
+        help="Роль процесса. По умолчанию запускаются все компоненты.",
+    )
     try:
         from core.task_router import TASK_ROUTES
 
@@ -145,6 +151,60 @@ def run_cli_checks(args: argparse.Namespace) -> tuple[bool, int]:
     return True, 0 if success else 1
 
 
+def run_matrix():
+    from config import db_settings as settings
+    from lib.matrix_commands import run_matrix_command_bot
+
+    def acl(value):
+        return [s.strip() for s in str(value or "").split(",") if s.strip()]
+
+    room = settings.MATRIX_ROOM_ID
+    run_matrix_command_bot(
+        homeserver=settings.MATRIX_HOMESERVER,
+        access_token=settings.MATRIX_ACCESS_TOKEN,
+        room_id=room,
+        whitelist_user_ids=acl(settings.MATRIX_ALLOWED_USER_IDS),
+        allowed_room_ids=acl(settings.MATRIX_ALLOWED_ROOM_IDS) or ([room] if room else []),
+        bot_user_id=settings.MATRIX_BOT_USER_ID,
+        bot_password=settings.MATRIX_BOT_PASSWORD,
+        store_path=settings.MATRIX_STORE_PATH,
+        device_name=settings.MATRIX_DEVICE_NAME,
+    )
+
+
+def run_component(role):
+    """Run the owning component in the foreground so systemd tracks its lifecycle."""
+    from lib import service_runtime
+
+    service_runtime.heartbeat()
+    if role == "matrix":
+        run_matrix()
+        raise RuntimeError("Matrix sync stopped")
+
+    from extensions.extension_manager import extension_manager
+
+    if role == "api":
+        if not extension_manager.is_extension_enabled("web_interface"):
+            return
+        from extensions.web_interface import start_web_server
+
+        start_web_server(start_scheduler=False)
+        raise RuntimeError("API stopped")
+    if role != "core":
+        raise ValueError(role)
+    if extension_manager.is_extension_enabled("supplier_stock_files"):
+        from extensions.supplier_stock_files import start_supplier_stock_scheduler
+
+        try:
+            start_supplier_stock_scheduler()
+        except Exception:
+            setup_logging("main").exception("Supplier scheduler failed")
+    from core.monitor import monitor
+
+    monitor.start()
+    raise RuntimeError("Core monitoring loop stopped")
+
+
 def main(args: argparse.Namespace):
     # CLI-ключ тихого старта пробрасываем в окружение, чтобы фоновые
     # потоки мониторинга (core.monitor / monitor_core) тоже его видели.
@@ -173,8 +233,18 @@ def main(args: argparse.Namespace):
     logger = setup_logging("main", level=log_level)
     logger.info("🚀 Запуск системы мониторинга")
 
+    from lib import service_runtime
+
+    role = getattr(args, "service", "all")
+    if not args.dry_run:
+        from config.settings import DATA_DIR
+
+        service_runtime.activate(role, DATA_DIR)
+        if role != "all" and os.environ.get("COMDONE_ALERT_QUEUE") == "0":
+            raise RuntimeError("Split services require the delivery queue")
+
     bot_token = TELEGRAM_TOKEN
-    if not bot_token or len(bot_token) < 10:
+    if role in ("all", "telegram") and (not bot_token or len(bot_token) < 10):
         if args.dry_run:
             bot_token = "000000:TESTTOKEN"
             logger.warning("⚠️ Telegram токен отсутствует, используем тестовую заглушку (dry-run)")
@@ -197,6 +267,18 @@ def main(args: argparse.Namespace):
         logger.info("🧪 Dry-run: настройка алертов пропущена")
 
     # ------------------------------------------------------------------
+    if role in ("core", "api", "matrix"):
+        if args.dry_run:
+            logger.info("Dry run: %s", role)
+            return
+        from lib.alerts import init_matrix_bot, init_telegram_bot, start_delivery_queue
+
+        init_telegram_bot(None, CHAT_IDS)
+        init_matrix_bot(MATRIX_HOMESERVER, MATRIX_ACCESS_TOKEN, MATRIX_ROOM_ID)
+        start_delivery_queue()
+        run_component(role)
+        return
+
     # 3. Инициализация Telegram-бота
     # ------------------------------------------------------------------
     from telegram.ext import (
@@ -250,7 +332,8 @@ def main(args: argparse.Namespace):
         from lib.alerts import start_delivery_queue
 
         start_delivery_queue()
-        logger.info("Очередь уведомлений Telegram и Matrix запущена")
+        logger.info("Очередь уведомлений запущена (%s)", role)
+        service_runtime.heartbeat()
 
     # ------------------------------------------------------------------
     # 4. Команды бота
@@ -297,13 +380,13 @@ def main(args: argparse.Namespace):
                 setup_backup_handlers(dispatcher)
                 logger.info("✅ Расширение backup_monitor подключено")
 
-            if extension_manager.is_extension_enabled("web_interface"):
+            if role == "all" and extension_manager.is_extension_enabled("web_interface"):
                 from extensions.web_interface import start_web_server
 
                 threading.Thread(target=start_web_server, daemon=True).start()
                 logger.info("✅ Веб-интерфейс запущен")
 
-            if extension_manager.is_extension_enabled("supplier_stock_files"):
+            if role == "all" and extension_manager.is_extension_enabled("supplier_stock_files"):
                 from extensions.supplier_stock_files import start_supplier_stock_scheduler
 
                 start_supplier_stock_scheduler()
@@ -317,7 +400,7 @@ def main(args: argparse.Namespace):
     # ------------------------------------------------------------------
     # 8. Основной мониторинг
     # ------------------------------------------------------------------
-    if not args.dry_run:
+    if role == "all" and not args.dry_run:
         try:
             from core.monitor import monitor
 
@@ -326,50 +409,12 @@ def main(args: argparse.Namespace):
         except Exception as e:
             logger.error(f"❌ Ошибка запуска мониторинга: {e}")
     else:
-        logger.info("🧪 Dry-run: запуск основного мониторинга пропущен")
+        logger.info("Ядро не запускается в этом процессе")
 
     # ------------------------------------------------------------------
-    # 8.1 Matrix incoming commands (/sync)
-    # ------------------------------------------------------------------
-    if not args.dry_run:
-        try:
-            from config.db_settings import (
-                MATRIX_ACCESS_TOKEN,
-                MATRIX_ALLOWED_ROOM_IDS,
-                MATRIX_ALLOWED_USER_IDS,
-                MATRIX_BOT_PASSWORD,
-                MATRIX_BOT_USER_ID,
-                MATRIX_DEVICE_NAME,
-                MATRIX_HOMESERVER,
-                MATRIX_ROOM_ID,
-                MATRIX_STORE_PATH,
-            )
-            from lib.matrix_commands import run_matrix_command_bot
-
-            def _parse_acl(raw_value):
-                return [item.strip() for item in str(raw_value or "").split(",") if item.strip()]
-
-            threading.Thread(
-                target=run_matrix_command_bot,
-                kwargs={
-                    "homeserver": MATRIX_HOMESERVER,
-                    "access_token": MATRIX_ACCESS_TOKEN,
-                    "room_id": MATRIX_ROOM_ID,
-                    "whitelist_user_ids": _parse_acl(MATRIX_ALLOWED_USER_IDS),
-                    "allowed_room_ids": _parse_acl(MATRIX_ALLOWED_ROOM_IDS)
-                    or ([MATRIX_ROOM_ID] if MATRIX_ROOM_ID else []),
-                    "bot_user_id": MATRIX_BOT_USER_ID,
-                    "bot_password": MATRIX_BOT_PASSWORD,
-                    "store_path": MATRIX_STORE_PATH,
-                    "device_name": MATRIX_DEVICE_NAME,
-                },
-                daemon=True,
-            ).start()
-            logger.info("✅ Matrix command sync запущен")
-        except Exception as e:
-            logger.warning(f"⚠️ Ошибка запуска Matrix command sync: {e}")
-    else:
-        logger.info("🧪 Dry-run: Matrix command sync пропущен")
+    # Matrix синхронизируется в отдельном потоке только в совместимом режиме.
+    if role == "all" and not args.dry_run:
+        threading.Thread(target=run_matrix, daemon=True).start()
 
     # ------------------------------------------------------------------
     # 9. Стартовое уведомление отправляется потоком мониторинга

@@ -1,11 +1,11 @@
 """
 /extensions/base.py
-Server Monitoring System v9.0.8
+Server Monitoring System v9.0.9
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Extensions interface
 Система мониторинга серверов
-Версия: 9.0.8
+Версия: 9.0.9
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Интерфейс расширений

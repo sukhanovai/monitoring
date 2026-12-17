@@ -1,11 +1,11 @@
 """
 /core/monitor_core.py
-Server Monitoring System v9.0.8
+Server Monitoring System v9.0.9
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Core system
 Система мониторинга серверов
-Версия: 9.0.8
+Версия: 9.0.9
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Ядро системы
@@ -48,6 +48,10 @@ from modules.targeted_checks import targeted_checks
 # внешних импортёров обеспечена через module-level __getattr__ ниже.
 
 _alerts_configured = False
+
+
+def set_monitoring_active(active: bool):
+    state.monitoring_active = active
 
 
 def __getattr__(name: str):

@@ -1,3 +1,9 @@
+## [9.0.9] - 2026-12-18
+
+### Added
+- RU: Ядро, Telegram, Matrix и веб-API можно запускать отдельными службами. Общая очередь, пауза и тихий режим сохраняются при перезапуске интерфейсов. Matrix отправляет уведомления через сессию бота.
+- EN: The core, Telegram, Matrix and web API can run as independent services. The queue, pause and quiet controls survive interface restarts. The Matrix service sends alerts through the bot session.
+
 ## [9.0.8] - 2026-12-18
 
 ### Added

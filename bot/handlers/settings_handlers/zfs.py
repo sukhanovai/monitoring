@@ -1,12 +1,12 @@
 """
 /bot/handlers/settings_handlers/zfs.py
-Server Monitoring System v9.0.8
+Server Monitoring System v9.0.9
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 ZFS settings UI handlers extracted from
 bot/handlers/settings_handlers/_legacy.py (PR7c серии оптимизации).
 Система мониторинга серверов
-Версия: 9.0.8
+Версия: 9.0.9
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Блок UI Telegram-бота для настроек ZFS-мониторинга: меню статуса

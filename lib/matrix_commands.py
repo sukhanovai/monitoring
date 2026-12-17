@@ -1,11 +1,11 @@
 """
 /lib/matrix_commands.py
-Server Monitoring System v9.0.8
+Server Monitoring System v9.0.9
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Incoming commands from Matrix (sync + router + ACL + audit + reaction buttons + E2EE).
 Система мониторинга серверов
-Версия: 9.0.8
+Версия: 9.0.9
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Входящие команды из Matrix (sync + router + ACL + аудит + кнопки-реакции + E2EE).
@@ -1470,7 +1470,7 @@ class MatrixCommandBot:
     def _set_monitoring_active(active: bool) -> None:
         import core.monitor_core as monitor_core
 
-        monitor_core.monitoring_active = active
+        monitor_core.set_monitoring_active(active)
 
     @staticmethod
     def _is_monitoring_active() -> bool:
@@ -3326,6 +3326,46 @@ class MatrixCommandBot:
         except Exception as exc:
             debug_log(f"❌ Ошибка обработки Matrix-реакции (unknown): {exc}")
 
+    async def _deliver_queued(self, room_id, body, transaction):
+        from lib.alerts import _build_matrix_message_payload
+
+        if room_id not in self.client.rooms:
+            return False
+        response = await self.client.room_send(
+            room_id=room_id,
+            message_type="m.room.message",
+            content=_build_matrix_message_payload(body["message"], html=body.get("matrix_html")),
+            tx_id=transaction,
+            ignore_unverified_devices=True,
+        )
+        event_id = getattr(response, "event_id", None)
+        if not event_id:
+            return False
+        self._sent_event_ids[event_id] = True
+        self._cap_ordered(self._sent_event_ids, 500)
+        if body.get("menu"):
+            await self._send_reaction(room_id, event_id, MATRIX_MENU_TRIGGER_EMOJI)
+        return True
+
+    def _start_delivery(self):
+        from lib.alerts import start_matrix_delivery
+
+        loop = asyncio.get_running_loop()
+
+        def send(channel, address, body, transaction):
+            if channel != "matrix":
+                raise ValueError(channel)
+            future = asyncio.run_coroutine_threadsafe(
+                self._deliver_queued(address, body, transaction), loop
+            )
+            try:
+                return future.result(timeout=90)
+            except Exception:
+                future.cancel()
+                raise
+
+        start_matrix_delivery(send)
+
     async def run_forever(self) -> None:
         if not self.enabled:
             debug_log(
@@ -3373,7 +3413,13 @@ class MatrixCommandBot:
             except Exception as exc:
                 debug_log(f"❌ Matrix initial sync failed: {exc}")
 
-            await self._post_startup_announcement()
+            from lib import service_runtime
+
+            if service_runtime.role == "matrix":
+                self._start_delivery()
+                info_log("Matrix: обработчик очереди подключён к сессии бота")
+            else:
+                await self._post_startup_announcement()
 
         while True:
             try:

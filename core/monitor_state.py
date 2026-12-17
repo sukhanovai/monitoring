@@ -1,12 +1,12 @@
 """
 /core/monitor_state.py
-Server Monitoring System v9.0.8
+Server Monitoring System v9.0.9
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Mutable runtime state of the monitoring core extracted from the
 monolithic core/monitor_core.py module-level globals.
 Система мониторинга серверов
-Версия: 9.0.8
+Версия: 9.0.9
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Изменяемое runtime-состояние ядра мониторинга, вынесенное из
@@ -19,6 +19,8 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Any
+
+from lib import service_runtime
 
 
 @dataclass
@@ -33,7 +35,7 @@ class MonitoringState:
     bot: Any = None
     server_status: dict[str, Any] = field(default_factory=dict)
     morning_data: dict[str, Any] = field(default_factory=dict)
-    monitoring_active: bool = True
+    _active: bool = True
     last_check_time: datetime = field(default_factory=datetime.now)
     servers: list[dict[str, Any]] = field(default_factory=list)
     resource_history: dict[str, Any] = field(default_factory=dict)
@@ -42,6 +44,15 @@ class MonitoringState:
     last_report_date: Any = None
     last_collection_schedule_time: Any = None
     sent_collection_slots: set[str] = field(default_factory=set)
+
+    @property
+    def monitoring_active(self) -> bool:
+        return bool(service_runtime.read("monitoring", self._active))
+
+    @monitoring_active.setter
+    def monitoring_active(self, value: bool) -> None:
+        service_runtime.write("monitoring", value)
+        self._active = value
 
 
 # Глобальный singleton состояния. Импортируется в monitor_core.py

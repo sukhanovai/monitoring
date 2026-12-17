@@ -1,0 +1,11 @@
+[Unit]
+Description=ComDone independent services
+Wants=comdone-core.service comdone-api.service comdone-telegram.service comdone-matrix.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/bin/true
+
+[Install]
+WantedBy=multi-user.target
