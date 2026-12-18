@@ -38,6 +38,8 @@ def _changes(state, probe, now):
         return []
     if stamp <= state.get("stamp", 0):
         return []
+    if stamp - state.get("stamp", stamp) >= 60:
+        state["streak"] = {}
     state["stamp"] = stamp
     lines = []
     if state.pop("stale", False):
@@ -109,8 +111,16 @@ def observe(now):
     if not state and not probe.get("selected"):
         return
     before = state.get("stamp")
+    recovery_starts = {key: attempt["start"] for key, attempt in state.get("streak", {}).items()}
     was_critical = len(state.get("down", {})) == 2
     lines = _changes(state, probe, now)
+    if before != state.get("stamp"):
+        from lib import route_stats
+
+        try:
+            route_stats.record(probe, state["down"], recovery_starts)
+        except Exception:
+            log.exception("Failed to persist route statistics")
     if lines:
         stamp = datetime.fromtimestamp(now).strftime("%d.%m %H:%M")
         event = {

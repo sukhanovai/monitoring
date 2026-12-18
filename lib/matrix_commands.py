@@ -1,11 +1,11 @@
 """
 /lib/matrix_commands.py
-Server Monitoring System v9.0.12
+Server Monitoring System v9.0.13
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Incoming commands from Matrix (sync + router + ACL + audit + reaction buttons + E2EE).
 Система мониторинга серверов
-Версия: 9.0.12
+Версия: 9.0.13
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Входящие команды из Matrix (sync + router + ACL + аудит + кнопки-реакции + E2EE).
@@ -3051,12 +3051,18 @@ class MatrixCommandBot:
 
             if not channel_diagnostics.allowed(resolve_matrix_user(room_id, sender)):
                 return command, "⛔ Диагностика доступна только администратору."
+            if normalized.split()[1:2] == ["history"]:
+                from lib.route_stats import history
+
+                page, _ = await asyncio.to_thread(history, " ".join(normalized.split()[2:]), "!channels")
+                return "tunnel_result", page
             if len(normalized.split()) > 1:
                 actor = tunnel_control.matrix_actor(room_id, sender)
                 action = normalized.split(maxsplit=1)[1]
                 _, text = await asyncio.to_thread(tunnel_control.execute, action, actor, "matrix")
                 return "tunnel_result", text
-            return command, await asyncio.to_thread(channel_diagnostics.report)
+            report = await asyncio.to_thread(channel_diagnostics.report)
+            return command, report + "\n!channels history — все переключения"
         if command == "!history":
             from lib.alerts import queue_history
 

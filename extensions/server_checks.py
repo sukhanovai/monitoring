@@ -1,11 +1,11 @@
 """
 /extensions/server_checks.py
-Server Monitoring System v9.0.12
+Server Monitoring System v9.0.13
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Unified server checks: resources, availability, list
 Система мониторинга серверов
-Версия: 9.0.12
+Версия: 9.0.13
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Унифицированные проверки серверов: ресурсы, доступность, список

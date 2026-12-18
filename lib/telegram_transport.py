@@ -88,15 +88,19 @@ class Routes:
                     mode = "auto"
                 self.update(primary, backup, time.monotonic(), mode)
                 if service_runtime.role == "telegram":
-                    service_runtime.write(
-                        "telegram_route",
-                        {
-                            **self.status(),
-                            "selected": "primary" if self.active == self.ports[0] else "backup",
-                            "mode": mode,
-                            "checked_at": time.time(),
-                        },
-                    )
+                    from lib import tunnel_recovery
+
+                    probe = {
+                        **self.status(),
+                        "selected": "primary" if self.active == self.ports[0] else "backup",
+                        "mode": mode,
+                        "checked_at": time.time(),
+                    }
+                    service_runtime.write("telegram_route", probe)
+                    try:
+                        tunnel_recovery.observe(probe)
+                    except Exception:
+                        log.exception("Tunnel recovery check failed")
             except Exception:
                 log.exception("Telegram SOCKS probe failed")
             self.stop.wait(10)

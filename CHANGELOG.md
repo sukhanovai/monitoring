@@ -1,3 +1,9 @@
+## [9.0.13] - 2026-12-19
+
+### Added
+- RU: В диагностике каналов появились доступность, длительность сбоев и история переключений за 1, 7 и 30 дней. Добавлено автоматическое восстановление туннелей с ограничением повторов.
+- EN: Channel diagnostics now show availability, downtime and route switches for 1, 7 and 30 days. Optional tunnel recovery limits repeated restarts.
+
 ## [9.0.12] - 2026-12-19
 
 ### Added

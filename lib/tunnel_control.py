@@ -5,6 +5,7 @@ import os
 import subprocess
 import time
 import uuid
+from contextlib import contextmanager
 
 from lib import channel_diagnostics, service_runtime
 
@@ -35,7 +36,7 @@ def matrix_actor(room_id, sender):
     return actor
 
 
-def _apply(action):
+def _apply(action, *, automatic=False):
     from lib.telegram_transport import _probe, routes
 
     selector = routes()
@@ -44,7 +45,7 @@ def _apply(action):
     primary, backup = selector.ports
     if action in UNITS:
         subprocess.run(
-            ["/usr/bin/systemctl", "restart", UNITS[action]],
+            ["/usr/bin/systemctl", "try-restart" if automatic else "restart", UNITS[action]],
             check=True,
             timeout=12,
             capture_output=True,
@@ -69,6 +70,15 @@ def _apply(action):
     return True, "Режим сохранён. Telegram применит его при следующей проверке."
 
 
+@contextmanager
+def operation_lock():
+    import fcntl
+
+    with service_runtime.runtime_file("tunnel.lock").open("ab") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
 def execute(action, actor, source):
     if not channel_diagnostics.allowed(actor):
         log.warning("Tunnel control denied source=%s", source)
@@ -78,14 +88,10 @@ def execute(action, actor, source):
     if service_runtime.role not in ("matrix", "telegram", "api"):
         return 503, "Требуется запуск раздельных служб."
     try:
-        import fcntl
-
-        with service_runtime.runtime_file("tunnel.lock").open("ab") as lock:
-            try:
-                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            except BlockingIOError:
-                return 409, "Другая операция ещё выполняется."
+        with operation_lock():
             return _execute_locked(action, actor["id"], source)
+    except BlockingIOError:
+        return 409, "Другая операция ещё выполняется."
     except (ImportError, OSError, ValueError, TypeError, KeyError):
         log.exception("Tunnel control unavailable")
         return 503, "Управление туннелями временно недоступно."
@@ -101,11 +107,17 @@ def _execute_locked(action, user_id, source):
         return 429, f"Повторите через {int(cooldown - elapsed) + 1} с."
     service_runtime.write(stamp, now)
     op = uuid.uuid4().hex[:10]
-    entry = {"id": op, "action": action, "time": int(now), "message": "Выполняется"}
+    entry = {
+        "id": op,
+        "action": action,
+        "time": int(now),
+        "message": "Выполняется",
+        "source": source,
+    }
     service_runtime.write("tunnel_last", entry)
     log.info("Tunnel op=%s source=%s admin=%s action=%s", op, source, user_id, action)
     try:
-        ok, message = _apply(action)
+        ok, message = _apply(action, automatic=True) if source == "watchdog" else _apply(action)
     except (OSError, ValueError, subprocess.SubprocessError) as exc:
         log.error("Tunnel op=%s failed type=%s", op, type(exc).__name__)
         ok, message = False, "Операция не подтверждена. Проверьте состояние каналов."
