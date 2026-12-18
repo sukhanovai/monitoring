@@ -1,11 +1,11 @@
 """
 /extensions/web_interface/__init__.py
-Server Monitoring System v9.0.11
+Server Monitoring System v9.0.12
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Web interface
 Система мониторинга серверов
-Версия: 9.0.11
+Версия: 9.0.12
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Веб-интерфейс
@@ -4012,7 +4012,14 @@ def v1_control_status():
     import core.monitor_core as monitor_core
 
     monitoring_active = bool(getattr(monitor_core, "monitoring_active", True))
-    from lib import channel_diagnostics, service_runtime, tunnel_control
+    from lib import channel_diagnostics, route_alerts, service_runtime, tunnel_control
+
+    actor = _tunnel_actor(token_info)
+    try:
+        route_events = route_alerts.mobile_events(actor)
+    except Exception:
+        app.logger.exception("Failed to load Telegram route events")
+        route_events = []
     silent_active = bool(monitor_core.is_silent_time())
     silent_override = monitor_core.get_silent_override()
 
@@ -4029,7 +4036,8 @@ def v1_control_status():
                 "request_id": request_id,
                 "monitoring_active": monitoring_active,
                 "services": service_runtime.status(),
-                "tunnel_actions": tunnel_control.LABELS if _tunnel_actor(token_info) else None,
+                "tunnel_actions": tunnel_control.LABELS if actor else None,
+                "route_events": route_events,
                 "channel_report": channel_diagnostics.report()
                 if channel_diagnostics.allowed(_token_user(token_info))
                 else None,

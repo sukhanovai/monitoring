@@ -89,7 +89,13 @@ class Routes:
                 self.update(primary, backup, time.monotonic(), mode)
                 if service_runtime.role == "telegram":
                     service_runtime.write(
-                        "telegram_route", {**self.status(), "checked_at": time.time()}
+                        "telegram_route",
+                        {
+                            **self.status(),
+                            "selected": "primary" if self.active == self.ports[0] else "backup",
+                            "mode": mode,
+                            "checked_at": time.time(),
+                        },
                     )
             except Exception:
                 log.exception("Telegram SOCKS probe failed")

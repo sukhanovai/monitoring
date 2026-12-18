@@ -88,6 +88,15 @@ def report():
         modes = {"auto": "авто", "primary": "приоритет основного", "backup": "приоритет резерва"}
         mode = _read("tunnel_mode")
         lines.append("Режим · " + modes.get(str(mode), "авто"))
+        history = _read("route_alerts")
+        if isinstance(history, dict):
+            recent = [
+                event["message"] for event in history.get("events", [])
+                if 0 <= now - event["at"] < 86400
+            ]
+            if recent:
+                lines.append("Последние события за сутки")
+                lines.extend(recent[-3:])
         last = _read("tunnel_last")
         if isinstance(last, dict) and last.get("id") and str(last.get("action")) in LABELS:
             age = _age(last.get("time"), now)

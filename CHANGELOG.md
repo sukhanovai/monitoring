@@ -1,3 +1,9 @@
+## [9.0.12] - 2026-12-19
+
+### Added
+- RU: Matrix и Android уведомляют администраторов о сбоях маршрутов Telegram, длительности простоя, переключении и восстановлении. Ядро отдельно отслеживает остановку проверок.
+- EN: Matrix and Android notify administrators of Telegram route outages, downtime, failover and recovery. The core also detects stalled route checks.
+
 ## [9.0.11] - 2026-12-19
 
 ### Added

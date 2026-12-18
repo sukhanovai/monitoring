@@ -20,10 +20,13 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import java.util.concurrent.TimeUnit
 import android.util.Log
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.launch
 import ru.monitoring.mobile.MainActivity
 import ru.monitoring.mobile.api.ApiFactory
 import ru.monitoring.mobile.api.ManagedServer
 import ru.monitoring.mobile.api.MobileTokenRefresher
+import ru.monitoring.mobile.api.RouteEvent
 import ru.monitoring.mobile.storage.AppPreferences
 
 class ServerDownAlertWorker(
@@ -34,7 +37,8 @@ class ServerDownAlertWorker(
 
     override suspend fun doWork(): Result {
         val token = prefs.apiToken.trim()
-        val baseUrl = prefs.apiBaseUrl.trim().ifBlank { "https://api.202020.ru:8443/" }.let {
+        val configuredUrl = prefs.apiBaseUrl.trim()
+        val baseUrl = configuredUrl.ifBlank { "https://api.202020.ru:8443/" }.let {
             if (it.endsWith("/")) it else "$it/"
         }
         if (token.isBlank()) {
@@ -43,7 +47,7 @@ class ServerDownAlertWorker(
             return Result.success()
         }
 
-        val result = runCatching {
+        val result = coroutineScope {
             val api = ApiFactory.createApi(
                 // Читаем токен из prefs динамически, а не захваченную локальную
                 // переменную: после авто-переобмена (Authenticator на 401) повтор
@@ -52,6 +56,27 @@ class ServerDownAlertWorker(
                 baseUrlProvider = { baseUrl },
                 tokenRefresher = MobileTokenRefresher.forPreferences(prefs)
             )
+            launch {
+                try {
+                    val events = api.getControlStatus().routeEvents.orEmpty()
+                    if (events.isNotEmpty() && prefs.apiBaseUrl.trim() == configuredUrl && prefs.apiToken.trim() == token) {
+                        showRouteEvents(events, baseUrl)
+                    }
+                } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                    throw cancelled
+                } catch (failure: Exception) {
+                    Log.w(TAG, "Route events unavailable: ${failure.javaClass.simpleName}")
+                }
+            }
+            checkServers(api, baseUrl)
+        }
+
+        scheduleNext(applicationContext, enabled = true)
+        return result
+    }
+
+    private suspend fun checkServers(api: ru.monitoring.mobile.api.MonitoringApi, baseUrl: String): Result =
+        runCatching {
             val managedServers = runCatching { api.getServersSettings().items }.getOrDefault(emptyList())
             val response = api.getAvailability()
             val allServers = if (response.servers.isNotEmpty()) response.servers else response.items.mapIndexed { index, item ->
@@ -100,13 +125,10 @@ class ServerDownAlertWorker(
             Log.i(TAG, "doWork success: baseUrl=$baseUrl, down=${downServerNames.size}")
             Result.success()
         }.getOrElse {
+            if (it is kotlinx.coroutines.CancellationException) throw it
             Log.e(TAG, "doWork failed: baseUrl=$baseUrl, error=${it.message}", it)
             Result.retry()
         }
-
-        scheduleNext(applicationContext, enabled = true)
-        return result
-    }
 
     private fun resolveServerName(
         serverId: String?,
@@ -135,6 +157,48 @@ class ServerDownAlertWorker(
                 .ifBlank { fallback }
     }
 
+
+    private fun showRouteEvents(events: List<RouteEvent>, baseUrl: String) {
+        val context = applicationContext
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) return
+        val manager = NotificationManagerCompat.from(context)
+        if (!manager.areNotificationsEnabled()) return
+        val storage = context.getSharedPreferences("route_notifications", Context.MODE_PRIVATE)
+        val key = "seen:$baseUrl"
+        val seen = storage.getString(key, "").orEmpty().split(',').filter { it.isNotBlank() }
+        val unread = events.distinctBy { it.id }.filterNot { it.id in seen }
+        if (unread.isEmpty()) return
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val service = context.getSystemService(NotificationManager::class.java)
+            service.createNotificationChannel(
+                NotificationChannel(ROUTE_CHANNEL, "Маршруты Telegram", NotificationManager.IMPORTANCE_HIGH)
+            )
+            if (service.getNotificationChannel(ROUTE_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return
+        }
+        val open = PendingIntent.getActivity(
+            context, ROUTE_ID, Intent(context, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val latest = unread.last()
+        val title = if (unread.size == 1) "Маршруты Telegram" else "Маршруты Telegram · событий: ${unread.size}"
+        val details = unread.takeLast(4).joinToString("\n") { it.message }
+        val notification = NotificationCompat.Builder(context, ROUTE_CHANNEL)
+            .setSmallIcon(android.R.drawable.ic_dialog_info)
+            .setContentTitle(title)
+            .setContentText(latest.message)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(details))
+            .setWhen(latest.at * 1000L)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setContentIntent(open)
+            .setAutoCancel(true)
+            .build()
+        manager.notify(ROUTE_ID, notification)
+        storage.edit().putString(key, (seen + unread.map { it.id }).takeLast(128).joinToString(",")).commit()
+    }
 
     private fun isDownStatus(statusRaw: String): Boolean {
         val normalized = statusRaw.trim().lowercase()
@@ -239,6 +303,8 @@ class ServerDownAlertWorker(
         private const val CHANNEL_ID = "server_down_alerts_channel"
         private const val NOTIFICATION_ID = 202021
         private const val RECOVERY_NOTIFICATION_ID = 202022
+        private const val ROUTE_CHANNEL = "telegram_routes"
+        private const val ROUTE_ID = 202023
         private const val UNIQUE_WORK_NAME = "server_down_alerts_work"
         private const val CHECK_INTERVAL_MINUTES = 1L
         const val EXTRA_DOWN_SERVER_NAMES = "extra_down_server_names"
