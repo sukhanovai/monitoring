@@ -3791,6 +3791,33 @@ private fun MonitoringApp(
                         }
                         if (expanded) {
                             Text(report, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                            if (state.tunnelActions.isNotEmpty()) {
+                                TextButton(enabled = !state.isLoading, onClick = { onAction("tunnel_history_") }) {
+                                    Text("История переключений")
+                                }
+                                state.routeHistory?.let { page ->
+                                    val close = { onAction("dismiss_tunnel_history") }
+                                    AlertDialog(
+                                        onDismissRequest = close,
+                                        title = { Text("История переключений") },
+                                        text = {
+                                            androidx.compose.runtime.key(page) {
+                                                Text(page, modifier = Modifier.verticalScroll(rememberScrollState()))
+                                            }
+                                        },
+                                        confirmButton = {
+                                            TextButton(onClick = close) { Text("Закрыть") }
+                                        },
+                                        dismissButton = {
+                                            state.routeHistoryCursor?.let { cursor ->
+                                                TextButton(enabled = !state.isLoading, onClick = { onAction("tunnel_history_$cursor") }) {
+                                                    Text("Ранее")
+                                                }
+                                            }
+                                        }
+                                    )
+                                }
+                            }
                             var pending by remember { mutableStateOf<String?>(null) }
                             state.tunnelActions.forEach { (key, label) ->
                                 TextButton(

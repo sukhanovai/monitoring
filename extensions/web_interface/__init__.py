@@ -1,11 +1,11 @@
 """
 /extensions/web_interface/__init__.py
-Server Monitoring System v9.0.12
+Server Monitoring System v9.0.13
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Web interface
 Система мониторинга серверов
-Версия: 9.0.12
+Версия: 9.0.13
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Веб-интерфейс
@@ -499,6 +499,11 @@ async function renderDashboard(){
       '<div id="srvList">'+listHtml+'</div>';
     var buttons=$('tunnelButtons');
     if(buttons && ctrl.tunnel_actions){
+      var historyButton=document.createElement('button');
+      historyButton.className='btn ghost sm';
+      historyButton.textContent='История переключений';
+      historyButton.onclick=function(){showRouteHistory('');};
+      buttons.appendChild(historyButton);
       Object.entries(ctrl.tunnel_actions).forEach(function(pair){
         var btn=document.createElement('button');
         btn.className='btn ghost sm';btn.textContent=pair[1];
@@ -569,6 +574,14 @@ async function checkResources(ip){
   }catch(e){
     $('modal').querySelector('.mb').innerHTML='<div class="empty"><span class="e">⚠️</span>'+esc(e.message)+'</div>';
   }
+}
+async function showRouteHistory(cursor){
+  try{
+    var data=await api('/v1/control/actions',{method:'POST',body:{action:'tunnel_history_'+cursor}});
+    modal('История переключений','<pre>'+esc(data.message)+'</pre>'+
+      (data.next_cursor?'<button id="olderRoutes" class="btn ghost sm">Ранее</button>':''));
+    if(data.next_cursor)$('olderRoutes').onclick=function(){showRouteHistory(data.next_cursor);};
+  }catch(e){toast(e.message,'err');}
 }
 async function ctrlAction(action,okMsg){
   try{
@@ -3914,6 +3927,11 @@ def v1_control_actions():
         from lib.tunnel_control import execute
 
         actor = _tunnel_actor(token_info)
+        if actor and action.startswith("tunnel_history_"):
+            from lib.route_stats import history
+
+            message, cursor = history(action.removeprefix("tunnel_history_"))
+            return jsonify(message=message, next_cursor=cursor), 200, {"Cache-Control": "no-store"}
         source = "mobile" if token_info.get("auth_type") == "db" else "web"
         code, message = execute(action[7:], actor, source)
         return jsonify(request_id=request_id, action=action, message=message,

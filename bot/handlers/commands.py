@@ -1,11 +1,11 @@
 """
 /bot/handlers/commands.py
-Server Monitoring System v9.0.12
+Server Monitoring System v9.0.13
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Only commands, no inline buttons.
 Система мониторинга серверов
-Версия: 9.0.12
+Версия: 9.0.13
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Только команды, никаких inline-кнопок
@@ -50,13 +50,20 @@ def channels_command(update, context):
         return
     from lib.tunnel_control import LABELS
 
+    args = getattr(context, "args", None) or []
+    if args and args[0] == "history":
+        from lib.route_stats import history
+
+        update.message.reply_text(history(" ".join(args[1:]), "/channels")[0])
+        return
     if update.effective_chat.id == getattr(getattr(update, "effective_user", None), "id", None):
         keyboard = [
             [InlineKeyboardButton(label, callback_data="tunnel|" + key)]
             for key, label in LABELS.items()
         ]
         update.message.reply_text(
-            channel_diagnostics.report(), reply_markup=InlineKeyboardMarkup(keyboard)
+            channel_diagnostics.report() + "\n/channels history — все переключения",
+            reply_markup=InlineKeyboardMarkup(keyboard)
         )
     else:
         update.message.reply_text(channel_diagnostics.report())

@@ -153,6 +153,7 @@ data class MenuOption(
 )
 
 data class ControlActionResult(
+    @Json(name = "next_cursor") val nextCursor: String? = null,
     @Json(name = "request_id") val requestId: String? = null,
     val action: String? = null,
     val result: String? = null,

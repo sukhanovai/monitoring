@@ -88,6 +88,27 @@ def report():
         modes = {"auto": "авто", "primary": "приоритет основного", "backup": "приоритет резерва"}
         mode = _read("tunnel_mode")
         lines.append("Режим · " + modes.get(str(mode), "авто"))
+        recovery = _read("tunnel_recovery")
+        if isinstance(recovery, dict):
+            age = _age(recovery.get("stamp"), now)
+            if age is None or age >= 60:
+                lines.append("Автовосстановление · нет свежих данных")
+            elif recovery.get("enabled"):
+                from lib.tunnel_recovery import LIMIT
+
+                lines.append("Автовосстановление · включено")
+                for key, label in (("primary", "Основной"), ("backup", "Резервный")):
+                    attempts = recovery.get(key, {}).get("attempts", 0)
+                    if attempts:
+                        lines.append(f"{label} · попыток {attempts} из {LIMIT}")
+            else:
+                lines.append("Автовосстановление · выключено")
+        from lib import route_stats
+
+        try:
+            lines.extend(route_stats.lines(now))
+        except (OSError, sqlite3.Error, ValueError):
+            lines.append("Статистика маршрутов временно недоступна")
         history = _read("route_alerts")
         if isinstance(history, dict):
             recent = [
@@ -101,7 +122,8 @@ def report():
         if isinstance(last, dict) and last.get("id") and str(last.get("action")) in LABELS:
             age = _age(last.get("time"), now)
             if age is not None:
-                lines.append(f"№{last['id']} · {LABELS[last['action']]} · {age} с назад")
+                source = "авто · " if last.get("source") == "watchdog" else ""
+                lines.append(f"№{last['id']} · {source}{LABELS[last['action']]} · {age} с назад")
                 message = str(last.get("message", ""))
                 if message == "Выполняется" and age > 60:
                     message = "Результат не подтверждён"

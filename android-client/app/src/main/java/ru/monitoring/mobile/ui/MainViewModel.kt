@@ -1089,6 +1089,7 @@ class MainViewModel(
     }
 
     fun saveToken(token: String) {
+        state = state.copy(routeHistory = null, routeHistoryCursor = null, channelReport = null, tunnelActions = emptyMap())
         val normalizedToken = normalizeToken(token)
         if (normalizedToken.isBlank()) {
             preferences.apiToken = ""
@@ -2589,6 +2590,10 @@ class MainViewModel(
     }
 
     fun sendAction(action: String) {
+        if (action == "dismiss_tunnel_history") {
+            state = state.copy(routeHistory = null, routeHistoryCursor = null)
+            return
+        }
         if (hasUnsavedConnectionSettings()) {
             state = state.copy(message = "Сначала сохрани Base URL и токен в Настройках")
             return
@@ -2810,6 +2815,14 @@ class MainViewModel(
             }
                 .onSuccess { response ->
                     val actionMessage = response.message ?: response.result ?: "Команда отправлена"
+                    if (normalizedAction.startsWith("tunnel_history_")) {
+                        state = state.copy(
+                            isLoading = false,
+                            routeHistory = actionMessage,
+                            routeHistoryCursor = response.nextCursor
+                        )
+                        return@onSuccess
+                    }
                     if (normalizedAction == "send_morning_report") {
                         saveMorningReport(actionMessage, response.morningReport)
                     }
@@ -4029,6 +4042,8 @@ data class MainUiState(
     val updateCheckMessage: String = "",
     val updateAvailable: Boolean = false,
     val monitoringStatusText: String = "Неизвестно",
+    val routeHistory: String? = null,
+    val routeHistoryCursor: String? = null,
     val tunnelActions: Map<String, String> = emptyMap(),
     val channelReport: String? = null,
     val silentStatusText: String = "Неизвестно",
