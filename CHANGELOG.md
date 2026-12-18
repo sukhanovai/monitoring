@@ -1,3 +1,9 @@
+## [9.0.10] - 2026-12-18
+
+### Added
+- RU: Диагностика процессов, последнего цикла, маршрутов Telegram и очередей доставки в Android, веб-панели и командах ботов.
+- EN: Android, the web dashboard and bot commands show process heartbeats, the last monitoring cycle, Telegram routes and delivery queues.
+
 ## [9.0.9] - 2026-12-18
 
 ### Added

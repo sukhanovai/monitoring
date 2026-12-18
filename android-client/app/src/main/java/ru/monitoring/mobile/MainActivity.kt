@@ -3782,6 +3782,19 @@ private fun MonitoringApp(
                 return@LazyColumn
             }
 
+            state.channelReport?.let { report ->
+                item(key = "channel-diagnostics") {
+                    var expanded by remember { mutableStateOf(false) }
+                    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                        TextButton(onClick = { expanded = !expanded }, modifier = Modifier.fillMaxWidth()) {
+                            Text(if (expanded) "Скрыть состояние каналов" else "Каналы связи")
+                        }
+                        if (expanded) {
+                            Text(report, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                        }
+                    }
+                }
+            }
             if (!isCompactOpsHub) {
                 item {
                     if (state.isLoading) {

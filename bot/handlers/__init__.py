@@ -1,11 +1,11 @@
 """
 /bot/handlers/__init__.py
-Server Monitoring System v9.0.9
+Server Monitoring System v9.0.10
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Handlers package exports
 Система мониторинга серверов
-Версия: 9.0.9
+Версия: 9.0.10
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Экспорт вспомогательных функций для регистрации обработчиков
@@ -17,6 +17,7 @@ from telegram.ext import CallbackQueryHandler, CommandHandler, Filters, MessageH
 
 from bot.handlers.callbacks import callback_router
 from bot.handlers.commands import (
+    channels_command,
     check_command,
     control_panel_command,
     help_command,
@@ -34,6 +35,7 @@ def get_command_handlers():
         CommandHandler("start", start_command),
         CommandHandler("help", help_command),
         CommandHandler("history", history_command),
+        CommandHandler("channels", channels_command),
         CommandHandler("check", check_command),
         CommandHandler("status", status_command),
         CommandHandler("silent", silent_mode_command),

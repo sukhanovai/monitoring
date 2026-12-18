@@ -645,6 +645,7 @@ class MainViewModel(
             state = state.copy(
                 isLoading = false,
                 extensions = extensions?.items ?: state.extensions,
+                channelReport = control?.channelReport,
                 monitoringStatusText = when {
                     control?.monitoringActive == true -> "🟢 Активен"
                     control?.monitoringActive == false -> "🔴 Приостановлен"
@@ -1585,6 +1586,7 @@ class MainViewModel(
                 backupConfigConsoleHasProblemItems = configConsoleSummary?.hasProblem ?: state.backupConfigConsoleHasProblemItems,
                 tlsCertHasProblemItems = tlsCertSummary?.hasProblem ?: state.tlsCertHasProblemItems,
                 idsCertHasProblemItems = idsCertSummary?.hasProblem ?: state.idsCertHasProblemItems,
+                channelReport = control?.channelReport,
                 monitoringStatusText = when {
                     control?.monitoringActive == true -> "🟢 Активен"
                     control?.monitoringActive == false -> "🔴 Приостановлен"
@@ -4012,6 +4014,7 @@ data class MainUiState(
     val updateCheckMessage: String = "",
     val updateAvailable: Boolean = false,
     val monitoringStatusText: String = "Неизвестно",
+    val channelReport: String? = null,
     val silentStatusText: String = "Неизвестно",
     val bffCertificateStatusText: String = "⚪ TLS: не проверен",
     val bffCertificateWarningText: String = "",
