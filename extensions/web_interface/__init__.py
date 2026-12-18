@@ -1,11 +1,11 @@
 """
 /extensions/web_interface/__init__.py
-Server Monitoring System v9.0.9
+Server Monitoring System v9.0.10
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Web interface
 Система мониторинга серверов
-Версия: 9.0.9
+Версия: 9.0.10
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Веб-интерфейс
@@ -493,6 +493,7 @@ async function renderDashboard(){
       '<div class="grid cards">'+cards+'</div>'+
       '<div class="section-title"><span>🎛️ Управление</span><span class="ln"></span></div>'+
       ctrlCard+
+      (ctrl.channel_report?'<details class="card"><summary class="body">Каналы связи</summary><div class="body" style="white-space:pre-wrap">'+esc(ctrl.channel_report)+'</div></details>':'')+
       '<div class="section-title"><span>🖥️ Серверы ('+items.length+')</span><span class="ln"></span>'+
         '<button class="btn ghost sm" onclick="renderDashboard()">🔄 Обновить</button></div>'+
       '<div id="srvList">'+listHtml+'</div>';
@@ -3952,7 +3953,7 @@ def v1_control_status():
     import core.monitor_core as monitor_core
 
     monitoring_active = bool(getattr(monitor_core, "monitoring_active", True))
-    from lib import service_runtime
+    from lib import channel_diagnostics, service_runtime
     silent_active = bool(monitor_core.is_silent_time())
     silent_override = monitor_core.get_silent_override()
 
@@ -3969,6 +3970,9 @@ def v1_control_status():
                 "request_id": request_id,
                 "monitoring_active": monitoring_active,
                 "services": service_runtime.status(),
+                "channel_report": channel_diagnostics.report()
+                if channel_diagnostics.allowed(_token_user(token_info))
+                else None,
                 "monitoring_status": "active" if monitoring_active else "paused",
                 "silent_active": silent_active,
                 "silent_mode": silent_mode,
@@ -3976,6 +3980,7 @@ def v1_control_status():
             }
         ),
         200,
+        {"Cache-Control": "no-store"},
     )
 
 

@@ -7,7 +7,74 @@ from types import SimpleNamespace
 
 import pytest
 
-from lib import alerts, service_runtime as runtime
+from lib import alerts, channel_diagnostics as diagnostics, service_runtime as runtime
+
+
+def test_channels_snapshot(split, monkeypatch):
+    now = time.time()
+    runtime.write("telegram", {"timestamp": now})
+    runtime.write("last_cycle", now - 60)
+    route = {"active_port": 1083, "primary": False, "backup": True, "checked_at": now}
+    runtime.write("telegram_route", route)
+    queue = SimpleNamespace(
+        stats=lambda: {"telegram": {"pending": 2, "retry": 1, "sending": 4, "sent": 99}},
+        oldest_pending_seconds=lambda: {"telegram": 70},
+    )
+    monkeypatch.setattr(alerts, "_outbox", queue)
+    result = diagnostics.report()
+    assert "порт 1083" in result and "Основной · недоступен" in result
+    assert "Резервный · доступен" in result
+    assert "ждут 3, отправляются 4, старейшее задание 70 с" in result
+    runtime.write("telegram_route", dict(route, checked_at=now - 36))
+    assert "1083" not in diagnostics.report()
+    runtime.write("telegram_route", route)
+    runtime.write("telegram", {"timestamp": now - 36})
+    assert "нет свежих данных" in diagnostics.report()
+    (split / "telegram_route.json").write_text("{")
+    assert "нет свежих данных" in diagnostics.report()
+
+
+def test_channels_access():
+    assert not diagnostics.allowed(None)
+    assert not diagnostics.allowed({"enabled": False, "role": "admin"})
+    assert not diagnostics.allowed({"enabled": True, "role": "user"})
+    assert diagnostics.allowed({"enabled": True, "role": "admin"})
+
+
+def test_channels_api(split, monkeypatch):
+    pytest.importorskip("flask")
+    from extensions import web_interface as web
+
+    client = web.app.test_client()
+    monkeypatch.setattr(web, "_validate_mobile_token", lambda _: (True, {}))
+    monkeypatch.setattr(web, "_token_user", lambda _: {"role": "user", "enabled": True})
+    assert client.get("/v1/control/status").get_json()["channel_report"] is None
+    monkeypatch.setattr(web, "_token_user", lambda _: {"role": "admin", "enabled": True})
+    response = client.get("/v1/control/status")
+    assert "SOCKS5" in response.get_json()["channel_report"]
+    assert response.headers["Cache-Control"] == "no-store"
+
+
+@pytest.mark.parametrize("role", ["user", "admin"])
+def test_bot_channels(split, monkeypatch, role):
+    from core import users
+    from lib.matrix_commands import MatrixCommandBot
+
+    user = {"role": role, "enabled": True, "username": "tester"}
+    monkeypatch.setattr(users, "resolve_matrix_user", lambda *_: user)
+    _, text = asyncio.run(MatrixCommandBot._route_command(None, "!channels", "sender", "room"))
+    assert ("SOCKS5" in text) == (role == "admin")
+
+    pytest.importorskip("telegram")
+    from bot.handlers.commands import channels_command
+
+    monkeypatch.setattr(users, "resolve_telegram_user", lambda *_: user)
+    replies = []
+    update = SimpleNamespace(
+        effective_chat=SimpleNamespace(id=1), message=SimpleNamespace(reply_text=replies.append)
+    )
+    channels_command(update, None)
+    assert ("SOCKS5" in replies[0]) == (role == "admin")
 
 
 @pytest.fixture

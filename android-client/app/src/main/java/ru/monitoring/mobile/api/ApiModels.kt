@@ -187,6 +187,7 @@ data class MorningReportPayload(
 )
 
 data class ControlStatusResponse(
+    @Json(name = "channel_report") val channelReport: String? = null,
     @Json(name = "request_id") val requestId: String? = null,
     @Json(name = "monitoring_active") val monitoringActive: Boolean? = null,
     @Json(name = "monitoring_status") val monitoringStatus: String? = null,

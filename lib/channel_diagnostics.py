@@ -1,0 +1,86 @@
+"""Read-only local snapshot shared by the four admin interfaces."""
+
+import logging
+import sqlite3
+import time
+from datetime import datetime
+
+from lib import service_runtime
+
+
+def allowed(user):
+    """Call only after normal channel authentication and ACL checks."""
+    from core.users import ROLE_ADMIN
+
+    return bool(user and user.get("enabled") and user.get("role") == ROLE_ADMIN)
+
+
+def _age(timestamp, now):
+    if type(timestamp) in (float, int) and 0 < timestamp <= now:
+        return int(now - timestamp)
+    return None
+
+
+def _read(name):
+    try:
+        return service_runtime.read(name)
+    except (OSError, ValueError):
+        return None
+
+
+def _queue_lines():
+    from lib.alerts import _outbox
+
+    if _outbox is None:
+        return ["Очередь отключена"]
+    try:
+        stats = _outbox.stats()
+        oldest = _outbox.oldest_pending_seconds()
+    except sqlite3.Error:
+        logging.getLogger(__name__).exception("Cannot read delivery counters")
+        return ["Очередь недоступна"]
+    lines = []
+    for channel, label in (("telegram", "Telegram"), ("matrix", "Matrix")):
+        counts = stats.get(channel, {})
+        waiting = counts.get("pending", 0) + counts.get("retry", 0)
+        line = f"{label} · ждут {waiting}, отправляются {counts.get('sending', 0)}"
+        if channel in oldest:
+            line += f", старейшее задание {oldest[channel]} с"
+        lines.append(line)
+    return lines
+
+
+def report():
+    now = time.time()
+    lines = [datetime.fromtimestamp(now).strftime("Каналы · %d.%m %H:%M:%S (сервер)")]
+    if service_runtime.role == "all":
+        lines.append("Единый процесс, раздельных отметок нет")
+    else:
+        telegram_recent = False
+        for role, label in (("core", "Ядро"), ("api", "API"), ("matrix", "Matrix"), ("telegram", "Telegram")):
+            beat = _read(role)
+            age = _age(beat.get("timestamp"), now) if isinstance(beat, dict) else None
+            recent = age is not None and age < 35
+            if role == "telegram":
+                telegram_recent = recent
+            mark = "нет отметки" if age is None else f"{age} с назад"
+            if age is not None and not recent:
+                mark += " (устарела)"
+            lines.append(f"{label} · отметка процесса {mark}")
+        cycle = _age(_read("last_cycle"), now)
+        lines.append("Последний цикл · " + ("нет данных" if cycle is None else f"{cycle} с назад"))
+        route = _read("telegram_route")
+        if not isinstance(route, dict):
+            route = {}
+        age = _age(route.get("checked_at"), now)
+        if not telegram_recent or age is None or age >= 35:
+            lines.append("SOCKS5 · нет свежих данных")
+        else:
+            port = route.get("active_port")
+            selected = str(port) if type(port) is int and 0 < port <= 65535 else "неизвестен"
+            lines.append(f"SOCKS5 · выбран порт {selected}, проверка {age} с назад")
+            for key, name in (("primary", "Основной"), ("backup", "Резервный")):
+                ok = route.get(key)
+                state = "доступен" if ok is True else "недоступен" if ok is False else "нет данных"
+                lines.append(f"{name} · {state}")
+    return "\n".join(lines + _queue_lines())
