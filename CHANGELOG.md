@@ -1,3 +1,9 @@
+## [9.0.14] - 2026-12-19
+
+### Added
+- RU: Отдельная служба отслеживает зависания ядра, Telegram, Matrix и API, уведомляет администраторов и может перезапустить только пострадавший процесс с ограничением повторов.
+- EN: An independent watchdog monitors the core, Telegram, Matrix and API for stalls, notifies administrators and can restart the affected service with retry limits.
+
 ## [9.0.13] - 2026-12-19
 
 ### Added

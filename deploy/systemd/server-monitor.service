@@ -1,6 +1,7 @@
 [Unit]
 Description=ComDone independent services
 Wants=comdone-core.service comdone-api.service comdone-telegram.service comdone-matrix.service
+Wants=comdone-watchdog.service
 
 [Service]
 Type=oneshot

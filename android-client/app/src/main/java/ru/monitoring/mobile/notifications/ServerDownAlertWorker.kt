@@ -60,7 +60,9 @@ class ServerDownAlertWorker(
                 try {
                     val events = api.getControlStatus().routeEvents.orEmpty()
                     if (events.isNotEmpty() && prefs.apiBaseUrl.trim() == configuredUrl && prefs.apiToken.trim() == token) {
-                        showRouteEvents(events, baseUrl)
+                        events.groupBy { it.kind == "service" }.forEach { (services, items) ->
+                            showRouteEvents(items, baseUrl, services)
+                        }
                     }
                 } catch (cancelled: kotlinx.coroutines.CancellationException) {
                     throw cancelled
@@ -158,8 +160,11 @@ class ServerDownAlertWorker(
     }
 
 
-    private fun showRouteEvents(events: List<RouteEvent>, baseUrl: String) {
+    private fun showRouteEvents(events: List<RouteEvent>, baseUrl: String, services: Boolean) {
         val context = applicationContext
+        val channel = if (services) "comdone_services" else ROUTE_CHANNEL
+        val label = if (services) "Службы ComDone" else "Маршруты Telegram"
+        val notificationId = if (services) 202024 else ROUTE_ID
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
             PackageManager.PERMISSION_GRANTED
@@ -167,26 +172,26 @@ class ServerDownAlertWorker(
         val manager = NotificationManagerCompat.from(context)
         if (!manager.areNotificationsEnabled()) return
         val storage = context.getSharedPreferences("route_notifications", Context.MODE_PRIVATE)
-        val key = "seen:$baseUrl"
+        val key = if (services) "services:$baseUrl" else "seen:$baseUrl"
         val seen = storage.getString(key, "").orEmpty().split(',').filter { it.isNotBlank() }
         val unread = events.distinctBy { it.id }.filterNot { it.id in seen }
         if (unread.isEmpty()) return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val service = context.getSystemService(NotificationManager::class.java)
             service.createNotificationChannel(
-                NotificationChannel(ROUTE_CHANNEL, "Маршруты Telegram", NotificationManager.IMPORTANCE_HIGH)
+                NotificationChannel(channel, label, NotificationManager.IMPORTANCE_HIGH)
             )
-            if (service.getNotificationChannel(ROUTE_CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return
+            if (service.getNotificationChannel(channel)?.importance == NotificationManager.IMPORTANCE_NONE) return
         }
         val open = PendingIntent.getActivity(
-            context, ROUTE_ID, Intent(context, MainActivity::class.java)
+            context, notificationId, Intent(context, MainActivity::class.java)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
         val latest = unread.last()
-        val title = if (unread.size == 1) "Маршруты Telegram" else "Маршруты Telegram · событий: ${unread.size}"
+        val title = if (unread.size == 1) label else "$label · событий: ${unread.size}"
         val details = unread.takeLast(4).joinToString("\n") { it.message }
-        val notification = NotificationCompat.Builder(context, ROUTE_CHANNEL)
+        val notification = NotificationCompat.Builder(context, channel)
             .setSmallIcon(android.R.drawable.ic_dialog_info)
             .setContentTitle(title)
             .setContentText(latest.message)
@@ -196,7 +201,7 @@ class ServerDownAlertWorker(
             .setContentIntent(open)
             .setAutoCancel(true)
             .build()
-        manager.notify(ROUTE_ID, notification)
+        manager.notify(notificationId, notification)
         storage.edit().putString(key, (seen + unread.map { it.id }).takeLast(128).joinToString(",")).commit()
     }
 

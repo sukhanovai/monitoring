@@ -157,11 +157,16 @@ def mobile_events(actor):
         if alerts.should_send_alert(level, False)
         and user_registry.wants_alert(actor["id"], level, "system", False)
     }
-    return [
-        event
-        for event in runtime.read(KEY, {}).get("events", [])
-        if 0 <= now - event["at"] < MAX_AGE and event["level"] in levels
-    ]
+    events = []
+    for key in (KEY, "service_watchdog"):
+        try:
+            events.extend(
+                event for event in runtime.read(key, {}).get("events", [])
+                if 0 <= now - event["at"] < MAX_AGE and event["level"] in levels
+            )
+        except (ValueError, OSError):
+            log.exception("Cannot read %s events", key)
+    return sorted(events, key=lambda event: event["at"])
 
 
 def start_observer():

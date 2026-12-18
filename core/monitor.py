@@ -1,11 +1,11 @@
 """
 /core/monitor.py
-Server Monitoring System v9.0.13
+Server Monitoring System v9.0.14
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Core monitoring module
 Система мониторинга серверов
-Версия: 9.0.13
+Версия: 9.0.14
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Основной модуль мониторинга
@@ -263,6 +263,9 @@ class Monitor:
         alerts_found = []
 
         for server in self.servers:
+            from lib import service_runtime
+
+            service_runtime.progress("cycle")
             try:
                 ip = server.get("ip")
                 server_name = server.get("name", ip)
@@ -623,14 +626,19 @@ class Monitor:
         debug_log(f"✅ Мониторинг запущен для {len(self.servers)} серверов")
 
         # Основной цикл мониторинга
+        from lib import service_runtime
+
         while True:
+            service_runtime.progress("cycle")
             current_time = datetime.now()
 
             # Проверяем утренний отчет
             self.check_morning_report()
+            service_runtime.progress("cycle")
 
             # Автоматическая проверка ресурсов
             self.check_resources_automatically()
+            service_runtime.progress("cycle")
 
             # Основная проверка доступности
             if self.monitoring_active:
@@ -639,6 +647,7 @@ class Monitor:
                 self.refresh_servers()
 
                 for server in self.servers:
+                    service_runtime.progress("cycle")
                     try:
                         ip = server.get("ip")
                         if ip not in self.server_status:
@@ -672,11 +681,11 @@ class Monitor:
                     except Exception as e:
                         debug_log(f"❌ Ошибка мониторинга {server.get('name')}: {e}")
 
-                from lib import service_runtime
-
                 service_runtime.write("last_cycle", time.time())
             # Ожидание перед следующей проверкой
-            time.sleep(self._get_check_interval_seconds())
+            delay = self._get_check_interval_seconds()
+            service_runtime.progress("cycle", delay)
+            time.sleep(delay)
 
     def stop(self) -> None:
         """Останавливает мониторинг"""

@@ -69,6 +69,26 @@ def report():
             lines.append(f"{label} · отметка процесса {mark}")
         cycle = _age(_read("last_cycle"), now)
         lines.append("Последний цикл · " + ("нет данных" if cycle is None else f"{cycle} с назад"))
+        watchdog = _read("service_watchdog")
+        if isinstance(watchdog, dict):
+            age = _age(watchdog.get("timestamp"), now)
+            if age is None or age >= 60:
+                lines.append("⚠️ Контроль служб · нет свежих данных")
+            else:
+                mode = "автовосстановление" if watchdog.get("enabled") else "только наблюдение"
+                lines.append(f"Контроль служб · {mode} · {age} с назад")
+                states = {
+                    "ok": "работает", "checking": "перепроверка", "stalled": "зависание",
+                    "starting": "запуск", "restarting": "перезапуск", "failed": "ошибка",
+                    "inactive": "остановлена", "deactivating": "остановка",
+                }
+                for role, item in watchdog.get("services", {}).items():
+                    status = states.get(item.get("status"), "нет данных")
+                    attempts = len(item.get("attempts", []))
+                    lines.append(f"{role} · {status} · попыток за час {attempts}/2")
+            recent = watchdog.get("events", [])
+            if recent and now - recent[-1]["at"] < 86400:
+                lines.append(recent[-1]["message"])
         route = _read("telegram_route")
         if not isinstance(route, dict):
             route = {}

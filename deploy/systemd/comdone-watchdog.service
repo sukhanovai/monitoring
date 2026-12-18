@@ -1,0 +1,22 @@
+[Unit]
+Description=ComDone independent service watchdog
+After=network-online.target server-monitor.service
+PartOf=server-monitor.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/monitoring
+User=root
+Group=root
+Environment=PYTHONPATH=/opt/monitoring
+Environment=PYTHONUNBUFFERED=1
+Environment=COMDONE_LOG_ROLE=watchdog
+EnvironmentFile=-/etc/comdone/watchdog.env
+UnsetEnvironment=LD_PRELOAD PROXYCHAINS_CONF_FILE PROXYCHAINS_QUIET_MODE HTTP_PROXY HTTPS_PROXY ALL_PROXY http_proxy https_proxy all_proxy
+ExecStart=/opt/monitoring/venv/bin/python -m lib.service_watchdog
+Restart=on-failure
+RestartSec=10
+TimeoutStopSec=15
+NoNewPrivileges=yes
+StandardOutput=journal
+StandardError=journal
