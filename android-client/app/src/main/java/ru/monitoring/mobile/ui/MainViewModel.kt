@@ -645,6 +645,7 @@ class MainViewModel(
             state = state.copy(
                 isLoading = false,
                 extensions = extensions?.items ?: state.extensions,
+                tunnelActions = control?.tunnelActions.orEmpty(),
                 channelReport = control?.channelReport,
                 monitoringStatusText = when {
                     control?.monitoringActive == true -> "🟢 Активен"
@@ -1586,6 +1587,7 @@ class MainViewModel(
                 backupConfigConsoleHasProblemItems = configConsoleSummary?.hasProblem ?: state.backupConfigConsoleHasProblemItems,
                 tlsCertHasProblemItems = tlsCertSummary?.hasProblem ?: state.tlsCertHasProblemItems,
                 idsCertHasProblemItems = idsCertSummary?.hasProblem ?: state.idsCertHasProblemItems,
+                tunnelActions = control?.tunnelActions.orEmpty(),
                 channelReport = control?.channelReport,
                 monitoringStatusText = when {
                     control?.monitoringActive == true -> "🟢 Активен"
@@ -2820,10 +2822,23 @@ class MainViewModel(
                         mailBackupHistoryTitle = "",
                         mailBackupHistoryItems = emptyList()
                     )
-                    refreshSettingsFromServer(showErrors = false)
+                    if (normalizedAction.startsWith("tunnel_")) {
+                        runCatching { currentApi().getControlStatus() }.onSuccess { control ->
+                            state = state.copy(
+                                tunnelActions = control.tunnelActions.orEmpty(),
+                                channelReport = control.channelReport
+                            )
+                        }
+                    } else {
+                        refreshSettingsFromServer(showErrors = false)
+                    }
                 }
                 .onFailure { error ->
-                    val userMessage = when ((error as? HttpException)?.code()) {
+                    val userMessage = if (normalizedAction.startsWith("tunnel_") && error is HttpException) {
+                        runCatching {
+                            org.json.JSONObject(error.response()?.errorBody()?.string().orEmpty()).getString("message")
+                        }.getOrElse { formatNetworkError(error) }
+                    } else when ((error as? HttpException)?.code()) {
                         401 -> "HTTP 401: нет доступа к командам управления. Проверь Base URL и токен в Настройках"
                         403 -> "HTTP 403: нет прав на команды управления"
                         else -> formatNetworkError(error)
@@ -4014,6 +4029,7 @@ data class MainUiState(
     val updateCheckMessage: String = "",
     val updateAvailable: Boolean = false,
     val monitoringStatusText: String = "Неизвестно",
+    val tunnelActions: Map<String, String> = emptyMap(),
     val channelReport: String? = null,
     val silentStatusText: String = "Неизвестно",
     val bffCertificateStatusText: String = "⚪ TLS: не проверен",

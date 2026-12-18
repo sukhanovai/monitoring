@@ -1,11 +1,11 @@
 """
 /core/task_router.py
-Server Monitoring System v9.0.10
+Server Monitoring System v9.0.11
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Task router helpers
 Система мониторинга серверов
-Версия: 9.0.10
+Версия: 9.0.11
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Хелперы маршрутизации задач

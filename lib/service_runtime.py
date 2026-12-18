@@ -41,6 +41,12 @@ def activate(name: str, data: Path) -> None:
     _directory = directory if name != "all" else None
 
 
+def runtime_file(name: str) -> Path:
+    if _directory is None:
+        raise ValueError("Split services required")
+    return _directory / name
+
+
 def read(key: str, default: Any = None) -> Any:
     if _directory is None:
         return default

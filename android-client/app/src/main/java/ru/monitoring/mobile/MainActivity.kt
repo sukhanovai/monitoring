@@ -3791,6 +3791,32 @@ private fun MonitoringApp(
                         }
                         if (expanded) {
                             Text(report, modifier = Modifier.padding(12.dp), style = MaterialTheme.typography.bodyMedium)
+                            var pending by remember { mutableStateOf<String?>(null) }
+                            state.tunnelActions.forEach { (key, label) ->
+                                TextButton(
+                                    enabled = !state.isLoading,
+                                    onClick = {
+                                        if (key == "check") onAction("tunnel_check") else pending = key
+                                    }
+                                ) { Text(label) }
+                            }
+                            pending?.let { key ->
+                                state.tunnelActions[key]?.let { label ->
+                                    AlertDialog(
+                                        onDismissRequest = { pending = null },
+                                        title = { Text("$label?") },
+                                        confirmButton = {
+                                            TextButton(onClick = {
+                                                pending = null
+                                                onAction("tunnel_$key")
+                                            }) { Text("Выполнить") }
+                                        },
+                                        dismissButton = {
+                                            TextButton(onClick = { pending = null }) { Text("Отмена") }
+                                        }
+                                    )
+                                }
+                            }
                         }
                     }
                 }

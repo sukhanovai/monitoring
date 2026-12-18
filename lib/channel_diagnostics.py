@@ -83,4 +83,18 @@ def report():
                 ok = route.get(key)
                 state = "доступен" if ok is True else "недоступен" if ok is False else "нет данных"
                 lines.append(f"{name} · {state}")
+        from lib.tunnel_control import LABELS
+
+        modes = {"auto": "авто", "primary": "приоритет основного", "backup": "приоритет резерва"}
+        mode = _read("tunnel_mode")
+        lines.append("Режим · " + modes.get(str(mode), "авто"))
+        last = _read("tunnel_last")
+        if isinstance(last, dict) and last.get("id") and str(last.get("action")) in LABELS:
+            age = _age(last.get("time"), now)
+            if age is not None:
+                lines.append(f"№{last['id']} · {LABELS[last['action']]} · {age} с назад")
+                message = str(last.get("message", ""))
+                if message == "Выполняется" and age > 60:
+                    message = "Результат не подтверждён"
+                lines.append(message)
     return "\n".join(lines + _queue_lines())

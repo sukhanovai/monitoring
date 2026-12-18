@@ -1,11 +1,11 @@
 """
 /bot/menu/handlers.py
-Server Monitoring System v9.0.10
+Server Monitoring System v9.0.11
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Bot menu handlers
 Система мониторинга серверов
-Версия: 9.0.10
+Версия: 9.0.11
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Обработчики меню бота
@@ -114,6 +114,7 @@ def setup_menu(bot):
             BotCommand("start", "Запуск бота"),
             BotCommand("check", "Проверить серверы"),
             BotCommand("status", "Статус мониторинга"),
+            BotCommand("channels", "Каналы связи и туннели"),
             BotCommand("servers", "Список серверов"),
             BotCommand("report", "Ежедневный отчет"),
             BotCommand("stats", "Статистика"),
