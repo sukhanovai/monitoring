@@ -191,7 +191,8 @@ data class RouteEvent(
     val id: String,
     val message: String,
     val at: Long,
-    val level: String
+    val level: String,
+    val kind: String? = null
 )
 
 data class ControlStatusResponse(

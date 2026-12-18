@@ -1,11 +1,11 @@
 """
 /extensions/web_interface/__init__.py
-Server Monitoring System v9.0.13
+Server Monitoring System v9.0.14
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Web interface
 Система мониторинга серверов
-Версия: 9.0.13
+Версия: 9.0.14
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Веб-интерфейс
@@ -11358,6 +11358,10 @@ def start_web_server(*, start_scheduler=True):
 
     bind_host = _web_host or WEB_HOST
     bind_port = _web_port or WEB_PORT
+    if not start_scheduler:
+        from lib import service_runtime
+
+        service_runtime.write("api_endpoint", {"pid": os.getpid(), "host": bind_host, "port": bind_port})
 
     if start_scheduler and extension_manager.is_extension_enabled(SUPPLIER_STOCK_EXTENSION_ID):
         try:

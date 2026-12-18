@@ -1,11 +1,11 @@
 """
 /lib/matrix_commands.py
-Server Monitoring System v9.0.13
+Server Monitoring System v9.0.14
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Incoming commands from Matrix (sync + router + ACL + audit + reaction buttons + E2EE).
 Система мониторинга серверов
-Версия: 9.0.13
+Версия: 9.0.14
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Входящие команды из Matrix (sync + router + ACL + аудит + кнопки-реакции + E2EE).
@@ -3426,6 +3426,17 @@ class MatrixCommandBot:
             )
             return
 
+        from lib import service_runtime
+
+        if service_runtime.role == "matrix":
+            loop = asyncio.get_running_loop()
+
+            def tick():
+                service_runtime.progress("event_loop")
+                loop.call_later(10, tick)
+
+            tick()
+
         ready = await self._setup_client()
         if not ready or not self.client:
             debug_log("❌ Matrix command bot: клиент не инициализирован, остановка")
@@ -3462,8 +3473,6 @@ class MatrixCommandBot:
                 self._started = True
             except Exception as exc:
                 debug_log(f"❌ Matrix initial sync failed: {exc}")
-
-            from lib import service_runtime
 
             if service_runtime.role == "matrix":
                 self._start_delivery()

@@ -1,11 +1,11 @@
 """
 /lib/common.py
-Server Monitoring System v9.0.13
+Server Monitoring System v9.0.14
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 General system utilities
 Система мониторинга серверов
-Версия: 9.0.13
+Версия: 9.0.14
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Общие утилиты системы

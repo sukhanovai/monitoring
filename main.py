@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
 /main.py
-Server Monitoring System v9.0.13
+Server Monitoring System v9.0.14
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Main launch module
 Система мониторинга серверов
-Версия: 9.0.13
+Версия: 9.0.14
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Основной модуль запуска
@@ -205,6 +205,34 @@ def run_component(role):
     raise RuntimeError("Core monitoring loop stopped")
 
 
+def watch_dispatcher(updater):
+    """Keep at most one local marker queued while Telegram commands are busy."""
+    from telegram.ext import DispatcherHandlerStop, TypeHandler
+
+    from lib import service_runtime
+
+    class Marker:
+        pass
+
+    handled = threading.Event()
+
+    def acknowledge(update, context):
+        service_runtime.progress("dispatcher")
+        handled.set()
+        raise DispatcherHandlerStop
+
+    updater.dispatcher.add_handler(TypeHandler(Marker, acknowledge), group=-10000)
+
+    def send_markers():
+        while True:
+            updater.update_queue.put(Marker())
+            handled.wait()
+            handled.clear()
+            time.sleep(15)
+
+    threading.Thread(target=send_markers, name="telegram-dispatch-check", daemon=True).start()
+
+
 def main(args: argparse.Namespace):
     # CLI-ключ тихого старта пробрасываем в окружение, чтобы фоновые
     # потоки мониторинга (core.monitor / monitor_core) тоже его видели.
@@ -292,11 +320,21 @@ def main(args: argparse.Namespace):
     from lib.telegram_transport import make_request, request_options, routes
 
     selector = routes()
-    if selector:
+    if selector or role == "telegram":
         from telegram.ext import ExtBot
 
-        updater = Updater(bot=ExtBot(token=bot_token, request=make_request()), use_context=True)
-        if not args.dry_run:
+        class MonitoredBot(ExtBot):
+            __slots__ = ()
+
+            def get_updates(self, *args, **kwargs):
+                try:
+                    return super().get_updates(*args, **kwargs)
+                finally:
+                    # A failed request still proves the polling loop is moving.
+                    service_runtime.progress("polling")
+
+        updater = Updater(bot=MonitoredBot(token=bot_token, request=make_request()), use_context=True)
+        if selector and not args.dry_run:
             threading.Thread(target=selector.run, name="telegram-routes", daemon=True).start()
     else:
         updater = Updater(token=bot_token, use_context=True, request_kwargs=request_options())
@@ -338,6 +376,8 @@ def main(args: argparse.Namespace):
         start_delivery_queue()
         logger.info("Очередь уведомлений запущена (%s)", role)
         service_runtime.heartbeat()
+        if role == "telegram":
+            watch_dispatcher(updater)
 
     # ------------------------------------------------------------------
     # 4. Команды бота

@@ -14,11 +14,12 @@ ROLES = ("core", "telegram", "matrix", "api")
 role = "all"
 _directory: Path | None = None
 _locks: list[IO[bytes]] = []
+_progress: dict[str, float] = {}
 
 
 def activate(name: str, data: Path) -> None:
     global role, _directory
-    if name not in ("all", *ROLES):
+    if name not in ("all", "watchdog", *ROLES):
         raise ValueError(name)
     directory = data / "runtime"
     directory.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -38,6 +39,7 @@ def activate(name: str, data: Path) -> None:
             raise
         _locks.extend(acquired)
     role = name
+    _progress.clear()
     _directory = directory if name != "all" else None
 
 
@@ -69,6 +71,12 @@ def write(key: str, value: Any) -> None:
         path.unlink(missing_ok=True)
 
 
+def progress(name: str, sleep_seconds: float = 0) -> None:
+    """Only the monitored loop advances its own deadline, including intentional sleeps."""
+    if role != "all":
+        _progress[name] = time.monotonic() + max(0, sleep_seconds)
+
+
 def heartbeat() -> None:
     if role == "all":
         return
@@ -76,7 +84,10 @@ def heartbeat() -> None:
     def update() -> None:
         while True:
             try:
-                write(role, {"pid": os.getpid(), "timestamp": time.time()})
+                write(role, {
+                    "pid": os.getpid(), "timestamp": time.time(),
+                    "monotonic": time.monotonic(), "progress": _progress.copy(),
+                })
             except OSError:
                 logging.getLogger(__name__).exception("Failed to publish process status")
             time.sleep(10)
