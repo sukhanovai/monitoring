@@ -1,11 +1,11 @@
 """
 /bot/handlers/commands.py
-Server Monitoring System v9.0.10
+Server Monitoring System v9.0.11
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Only commands, no inline buttons.
 Система мониторинга серверов
-Версия: 9.0.10
+Версия: 9.0.11
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Только команды, никаких inline-кнопок
@@ -48,7 +48,39 @@ def channels_command(update, context):
     if not check_access(update) or not channel_diagnostics.allowed(current_user(update)):
         deny_access(update)
         return
-    update.message.reply_text(channel_diagnostics.report())
+    from lib.tunnel_control import LABELS
+
+    if update.effective_chat.id == getattr(getattr(update, "effective_user", None), "id", None):
+        keyboard = [
+            [InlineKeyboardButton(label, callback_data="tunnel|" + key)]
+            for key, label in LABELS.items()
+        ]
+        update.message.reply_text(
+            channel_diagnostics.report(), reply_markup=InlineKeyboardMarkup(keyboard)
+        )
+    else:
+        update.message.reply_text(channel_diagnostics.report())
+
+
+def tunnel_callback(update):
+    from datetime import datetime, timezone
+
+    from core.users import resolve_telegram_user
+    from lib import channel_diagnostics, tunnel_control
+
+    query = update.callback_query
+    sender = query.from_user.id
+    actor = resolve_telegram_user(str(sender))
+    if update.effective_chat.id != sender or not channel_diagnostics.allowed(actor):
+        query.answer("Только для администратора в личном чате", show_alert=True)
+        return
+    if not 0 <= (datetime.now(timezone.utc) - query.message.date).total_seconds() < 300:
+        query.answer("Откройте /channels заново", show_alert=True)
+        return
+    action = query.data.partition("|")[2]
+    query.answer("Запрос принят")
+    _, text = tunnel_control.execute(action, actor, "telegram")
+    query.message.reply_text(text)
 
 
 def history_command(update, context):

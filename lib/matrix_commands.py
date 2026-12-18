@@ -1,11 +1,11 @@
 """
 /lib/matrix_commands.py
-Server Monitoring System v9.0.10
+Server Monitoring System v9.0.11
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Incoming commands from Matrix (sync + router + ACL + audit + reaction buttons + E2EE).
 Система мониторинга серверов
-Версия: 9.0.10
+Версия: 9.0.11
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Входящие команды из Matrix (sync + router + ACL + аудит + кнопки-реакции + E2EE).
@@ -90,6 +90,7 @@ MATRIX_MENU_TRIGGER_EMOJI = "📋"
 # Команды расширений вынесены в подменю !extensions (см. EXTENSION_MENU_ITEMS).
 MENU_BUTTONS: List[Tuple[str, str]] = [
     ("📡", "!status"),
+    ("🛰️", "!channels"),
     ("🌅", "!report"),
     ("🖥️", "!servers"),
     ("⏸️", "!pause"),
@@ -107,6 +108,7 @@ _BUTTON_BY_EMOJI: Dict[str, str] = {emoji: command for emoji, command in MENU_BU
 # с emoji кнопки-реакции под сообщением.
 _MENU_DESCRIPTIONS: Dict[str, str] = {
     "!status": "доступность всех серверов",
+    "!channels": "каналы связи",
     "!report": "утренний/сводный отчёт (!report config — состав)",
     "!servers": "список серверов под мониторингом",
     "!pause": "приостановить мониторинг",
@@ -693,6 +695,7 @@ class MatrixCommandBot:
         self._ignored_events_count = 0
         # event_id меню-сообщений (для маппинга реакций на команды)
         self._menu_event_ids: "OrderedDict[str, str]" = OrderedDict()
+        self._tunnel_menus: "OrderedDict[str, tuple]" = OrderedDict()
         # event_id сообщений подменю «расширения»: реакции на них
         # резолвятся по EXTENSION_MENU_ITEMS с учётом включённости
         self._ext_menu_event_ids: "OrderedDict[str, str]" = OrderedDict()
@@ -3044,10 +3047,15 @@ class MatrixCommandBot:
             return command, await self._run_extension_command(ext_item)
         if command == "!channels":
             from core.users import resolve_matrix_user
-            from lib import channel_diagnostics
+            from lib import channel_diagnostics, tunnel_control
 
             if not channel_diagnostics.allowed(resolve_matrix_user(room_id, sender)):
                 return command, "⛔ Диагностика доступна только администратору."
+            if len(normalized.split()) > 1:
+                actor = tunnel_control.matrix_actor(room_id, sender)
+                action = normalized.split(maxsplit=1)[1]
+                _, text = await asyncio.to_thread(tunnel_control.execute, action, actor, "matrix")
+                return "tunnel_result", text
             return command, await asyncio.to_thread(channel_diagnostics.report)
         if command == "!history":
             from lib.alerts import queue_history
@@ -3183,7 +3191,21 @@ class MatrixCommandBot:
         )
         self._audit(sender, room_id, routed_command, "accepted")
         try:
-            if routed_command in {"!start", "!menu"}:
+            if routed_command == "!channels":
+                from lib import channel_diagnostics, tunnel_control
+
+                if not channel_diagnostics.allowed(tunnel_control.matrix_actor(room_id, sender)):
+                    await self._send_text(room_id, response_text)
+                    return
+                buttons = tunnel_control.ICONS
+                menu = "\n".join(f"{e} {tunnel_control.LABELS[a]}" for e, a in buttons.items())
+                event_id = await self._send_text(room_id, response_text + "\n\n" + menu)
+                if event_id:
+                    self._tunnel_menus[event_id] = (room_id, sender, datetime.now(timezone.utc))
+                    self._cap_ordered(self._tunnel_menus, 50)
+                    for emoji in buttons:
+                        await self._send_reaction(room_id, event_id, emoji)
+            elif routed_command in {"!start", "!menu"}:
                 await self._post_menu(room_id, response_text)
             elif routed_command in {"!extensions", "!ext"}:
                 await self._post_extensions_menu(room_id)
@@ -3222,6 +3244,10 @@ class MatrixCommandBot:
             )
             return
 
+        if body.lower().split()[0] == "!channels" and len(body.split()) > 1:
+            age = datetime.now(timezone.utc).timestamp() - getattr(event, "server_timestamp", 0) / 1000
+            if raw_body.strip() != body or not -30 <= age < 120:
+                return
         info_log("📩 Matrix команда получена: " f"room={room_id}, sender={sender}, command={body}")
         await self._dispatch_and_reply(body, sender=sender, room_id=room_id)
 
@@ -3279,13 +3305,23 @@ class MatrixCommandBot:
             return
 
         is_main_menu = target_event_id in self._menu_event_ids
+        tunnel_menu = self._tunnel_menus.get(target_event_id)
         is_ext_menu = target_event_id in self._ext_menu_event_ids
         is_backup_menu = target_event_id in self._backup_menu_event_ids
         is_dbbackup_menu = target_event_id in self._dbbackup_menu_event_ids
-        if not (is_main_menu or is_ext_menu or is_backup_menu or is_dbbackup_menu):
+        if not (tunnel_menu or is_main_menu or is_ext_menu or is_backup_menu or is_dbbackup_menu):
             return
 
-        if is_backup_menu:
+        if tunnel_menu:
+            from lib.tunnel_control import ICONS
+
+            target_room, owner, created = tunnel_menu
+            if target_room != room_id or owner != sender or normalized_key not in ICONS:
+                return
+            if (datetime.now(timezone.utc) - created).total_seconds() >= 300:
+                return
+            command = "!channels " + ICONS[normalized_key]
+        elif is_backup_menu:
             # Ключ реакции — имя сервера Proxmox. Игнорируем посторонние
             # emoji-реакции, реагируем только на known-хосты.
             if normalized_key and normalized_key in set(self._proxmox_backup_hosts()):

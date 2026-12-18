@@ -1,3 +1,9 @@
+## [9.0.11] - 2026-12-19
+
+### Added
+- RU: Администраторы могут проверить оба туннеля Telegram, выбрать предпочтительный выход, вернуть автоматику и перезапустить отдельный туннель из Android, веб-панели, Telegram и Matrix.
+- EN: Administrators can check both Telegram tunnels, select a preferred route, restore automatic routing and restart either tunnel from Android, the web dashboard, Telegram and Matrix.
+
 ## [9.0.10] - 2026-12-18
 
 ### Added

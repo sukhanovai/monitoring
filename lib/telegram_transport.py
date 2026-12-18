@@ -53,7 +53,7 @@ class Routes:
         self.lock = threading.Lock()
         self.stop = threading.Event()
 
-    def update(self, primary_ok, backup_ok, now):
+    def update(self, primary_ok, backup_ok, now, mode="auto"):
         primary, backup = self.ports
         with self.lock:
             old = self.active
@@ -63,7 +63,11 @@ class Routes:
                 self.recovered = None
             elif self.recovered is None:
                 self.recovered = now
-            if old == primary and self.failures >= 3 and backup_ok:
+            if mode == "backup" and backup_ok:
+                self.active = backup
+            elif mode == "primary" and primary_ok:
+                self.active = primary
+            elif old == primary and self.failures >= 3 and backup_ok:
                 self.active = backup
             elif old == backup and primary_ok and (not backup_ok or now - self.recovered >= 300):
                 self.active = primary
@@ -77,7 +81,12 @@ class Routes:
     def run(self):
         while not self.stop.is_set():
             try:
-                self.update(_probe(self.ports[0]), _probe(self.ports[1]), time.monotonic())
+                primary, backup = _probe(self.ports[0]), _probe(self.ports[1])
+                try:
+                    mode = service_runtime.read("tunnel_mode", "auto")
+                except (ValueError, OSError):
+                    mode = "auto"
+                self.update(primary, backup, time.monotonic(), mode)
                 if service_runtime.role == "telegram":
                     service_runtime.write(
                         "telegram_route", {**self.status(), "checked_at": time.time()}

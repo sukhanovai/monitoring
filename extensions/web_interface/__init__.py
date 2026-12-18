@@ -1,11 +1,11 @@
 """
 /extensions/web_interface/__init__.py
-Server Monitoring System v9.0.10
+Server Monitoring System v9.0.11
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Web interface
 Система мониторинга серверов
-Версия: 9.0.10
+Версия: 9.0.11
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Веб-интерфейс
@@ -493,10 +493,23 @@ async function renderDashboard(){
       '<div class="grid cards">'+cards+'</div>'+
       '<div class="section-title"><span>🎛️ Управление</span><span class="ln"></span></div>'+
       ctrlCard+
-      (ctrl.channel_report?'<details class="card"><summary class="body">Каналы связи</summary><div class="body" style="white-space:pre-wrap">'+esc(ctrl.channel_report)+'</div></details>':'')+
+      (ctrl.channel_report?'<details id="channelPanel" class="card" '+(state.channelsOpen?'open':'')+' ontoggle="state.channelsOpen=this.open"><summary class="body">Каналы связи</summary><div class="body" style="white-space:pre-wrap">'+esc(ctrl.channel_report)+'</div><div class="body" id="tunnelButtons"></div></details>':'')+
       '<div class="section-title"><span>🖥️ Серверы ('+items.length+')</span><span class="ln"></span>'+
         '<button class="btn ghost sm" onclick="renderDashboard()">🔄 Обновить</button></div>'+
       '<div id="srvList">'+listHtml+'</div>';
+    var buttons=$('tunnelButtons');
+    if(buttons && ctrl.tunnel_actions){
+      Object.entries(ctrl.tunnel_actions).forEach(function(pair){
+        var btn=document.createElement('button');
+        btn.className='btn ghost sm';btn.textContent=pair[1];
+        btn.onclick=async function(){
+          if(pair[0]!=='check' && !confirm(pair[1]+'?'))return;
+          btn.disabled=true;
+          try{await ctrlAction('tunnel_'+pair[0]);}finally{btn.disabled=false;}
+        };
+        buttons.appendChild(btn);
+      });
+    }else if(buttons){buttons.textContent='Для управления войдите заново под учётной записью администратора.';}
   }catch(e){
     el.innerHTML='<div class="card"><div class="body empty"><span class="e">⚠️</span>'+esc(e.message)+
       '<div style="margin-top:14px"><button class="btn" onclick="renderDashboard()">Повторить</button></div></div></div>';
@@ -1477,13 +1490,48 @@ def _set_web_auth_credentials(login=None, password=None):
         )
 
 
-def _issue_mobile_token(subject):
+_tunnel_session_key = secrets.token_bytes(32)
+
+
+def _web_proof(subject, issued):
+    return hmac.new(
+        _tunnel_session_key, f"{subject}:{issued}".encode(), hashlib.sha256
+    ).hexdigest()
+
+
+def _tunnel_actor(token):
+    from core.users import CHANNEL_MOBILE, CHANNEL_WEB, user_registry
+    from lib.channel_diagnostics import allowed
+
+    subject = token.get("sub")
+    if token.get("auth_type") == "db":
+        # Device IDs and subjects are supplied by the bootstrap client.
+        approved = os.getenv("COMDONE_TUNNEL_TOKEN_IDS", "").split(",")
+        if type(token.get("token_id")) is not int or str(token["token_id"]) not in approved:
+            return None
+        actor = user_registry.resolve_user(CHANNEL_MOBILE, token.get("device_id"))
+        if actor is None:
+            actor = user_registry.resolve_user(CHANNEL_MOBILE, subject)
+    else:
+        issued = token.get("iat")
+        if type(issued) is not int or not 0 <= time.time() - issued < 12 * 3600:
+            return None
+        proof = str(token.get("tunnel_proof", "")).encode()
+        if not hmac.compare_digest(_web_proof(subject, issued).encode(), proof):
+            return None
+        actor = user_registry.resolve_user(CHANNEL_WEB, subject)
+    return actor if allowed(actor) else None
+
+
+def _issue_mobile_token(subject, *, authenticated=False):
     issued_at = int(time.time())
     expires_at = None if _MOBILE_TOKEN_TTL_SEC == 0 else issued_at + _MOBILE_TOKEN_TTL_SEC
     payload = {
         "sub": subject,
         "iat": issued_at,
     }
+    if authenticated:
+        payload["tunnel_proof"] = _web_proof(subject, issued_at)
     if expires_at is not None:
         payload["exp"] = expires_at
 
@@ -1549,6 +1597,8 @@ def _validate_mobile_token(auth_header):
     elif _MOBILE_TOKEN_TTL_SEC != 0:
         return False, "invalid"
 
+    # Only the database lookup above may assert a persistent token identity.
+    token_data["auth_type"] = "session"
     return True, token_data
 
 
@@ -3123,7 +3173,7 @@ def mobile_auth_token():
                 401,
             )
 
-    token, expires_at = _issue_mobile_token(username)
+    token, expires_at = _issue_mobile_token(username, authenticated=bool(web_login and web_password))
     return jsonify(
         {
             "access_token": token,
@@ -3860,6 +3910,15 @@ def v1_control_actions():
             400,
         )
 
+    if action.startswith("tunnel_"):
+        from lib.tunnel_control import execute
+
+        actor = _tunnel_actor(token_info)
+        source = "mobile" if token_info.get("auth_type") == "db" else "web"
+        code, message = execute(action[7:], actor, source)
+        return jsonify(request_id=request_id, action=action, message=message,
+                       result="ok" if code == 200 else "error"), code, {"Cache-Control": "no-store"}
+
     action_result = _execute_mobile_control_action(action, user_id=_token_user_id(token_info))
     ok, message, result, menu_options = action_result[:4]
     # 5-й элемент (структурированный payload утреннего отчёта) есть только
@@ -3953,7 +4012,7 @@ def v1_control_status():
     import core.monitor_core as monitor_core
 
     monitoring_active = bool(getattr(monitor_core, "monitoring_active", True))
-    from lib import channel_diagnostics, service_runtime
+    from lib import channel_diagnostics, service_runtime, tunnel_control
     silent_active = bool(monitor_core.is_silent_time())
     silent_override = monitor_core.get_silent_override()
 
@@ -3970,6 +4029,7 @@ def v1_control_status():
                 "request_id": request_id,
                 "monitoring_active": monitoring_active,
                 "services": service_runtime.status(),
+                "tunnel_actions": tunnel_control.LABELS if _tunnel_actor(token_info) else None,
                 "channel_report": channel_diagnostics.report()
                 if channel_diagnostics.allowed(_token_user(token_info))
                 else None,
