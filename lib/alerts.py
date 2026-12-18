@@ -1,11 +1,11 @@
 """
 /lib/alerts.py
-Server Monitoring System v9.0.11
+Server Monitoring System v9.0.12
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Unified alert system
 Система мониторинга серверов
-Версия: 9.0.11
+Версия: 9.0.12
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Единая система оповещений
@@ -294,6 +294,8 @@ def _still_allowed(row):
         return not user_registry.list_users() and address in map(str, legacy)
     user = user_registry.resolve_user(channel, address)
     if not user or not user["enabled"] or user["id"] != row["owner"]:
+        return False
+    if body.get("route_alert") and (channel != "matrix" or user.get("role") != "admin"):
         return False
     if body.get("report"):
         return user_registry.wants_report(user["id"])

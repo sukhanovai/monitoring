@@ -220,9 +220,10 @@ def test_services_boot_without_telegram_token(role, split, monkeypatch):
     monkeypatch.setattr(alerts, "init_matrix_bot", lambda *args: None)
     monkeypatch.setattr(alerts, "configure_alerts", lambda **kwargs: None)
     monkeypatch.setattr(alerts, "start_delivery_queue", lambda: calls.append("queue"))
+    monkeypatch.setattr("lib.route_alerts.start_observer", lambda: calls.append("observer"))
     monkeypatch.setattr(main, "run_component", calls.append)
     main.main(main.build_arg_parser().parse_args(["--service", role]))
-    assert calls == [None, "queue", role]
+    assert calls == [None, "queue", *(["observer"] if role == "core" else []), role]
 
 
 def test_only_core_schedules_stock_checks(split, monkeypatch):

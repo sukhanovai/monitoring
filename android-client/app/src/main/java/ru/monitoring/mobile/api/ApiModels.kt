@@ -186,7 +186,15 @@ data class MorningReportPayload(
     val sections: List<MorningReportSection>? = null
 )
 
+data class RouteEvent(
+    val id: String,
+    val message: String,
+    val at: Long,
+    val level: String
+)
+
 data class ControlStatusResponse(
+    @Json(name = "route_events") val routeEvents: List<RouteEvent>? = null,
     @Json(name = "channel_report") val channelReport: String? = null,
     @Json(name = "tunnel_actions") val tunnelActions: Map<String, String>? = null,
     @Json(name = "request_id") val requestId: String? = null,

@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
 """
 /main.py
-Server Monitoring System v9.0.11
+Server Monitoring System v9.0.12
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Main launch module
 Система мониторинга серверов
-Версия: 9.0.11
+Версия: 9.0.12
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Основной модуль запуска
@@ -276,6 +276,10 @@ def main(args: argparse.Namespace):
         init_telegram_bot(None, CHAT_IDS)
         init_matrix_bot(MATRIX_HOMESERVER, MATRIX_ACCESS_TOKEN, MATRIX_ROOM_ID)
         start_delivery_queue()
+        if role == "core":
+            from lib.route_alerts import start_observer
+
+            start_observer()
         run_component(role)
         return
 
