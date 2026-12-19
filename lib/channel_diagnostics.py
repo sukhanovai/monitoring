@@ -34,18 +34,19 @@ def _queue_lines():
     if _outbox is None:
         return ["Очередь отключена"]
     try:
-        stats = _outbox.stats()
-        oldest = _outbox.oldest_pending_seconds()
+        stats = _outbox.backlog()
     except sqlite3.Error:
         logging.getLogger(__name__).exception("Cannot read delivery counters")
         return ["Очередь недоступна"]
     lines = []
     for channel, label in (("telegram", "Telegram"), ("matrix", "Matrix")):
         counts = stats.get(channel, {})
-        waiting = counts.get("pending", 0) + counts.get("retry", 0)
+        waiting = counts.get("waiting", 0)
         line = f"{label} · ждут {waiting}, отправляются {counts.get('sending', 0)}"
-        if channel in oldest:
-            line += f", старейшее задание {oldest[channel]} с"
+        if counts.get("oldest") is not None:
+            line += f", старейшее задание {max(0, int(time.time() - counts['oldest']))} с"
+        if counts.get("quiet"):
+            line += f", тихие часы {counts['quiet']}"
         lines.append(line)
     return lines
 

@@ -1,11 +1,11 @@
 """
 /config/settings.py
-Server Monitoring System v9.0.14
+Server Monitoring System v9.0.15
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Application settings - default values
 Система мониторинга серверов
-Версия: 9.0.14
+Версия: 9.0.15
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Настройки приложения - значения по умолчанию
@@ -22,9 +22,9 @@ from lib.utils import is_proxmox_server
 DEBUG_MODE = False
 
 # Версия приложения
-APP_VERSION = "9.0.14"
+APP_VERSION = "9.0.15"
 ANDROID_MIN_SUPPORTED_VERSION = "8.59.10"
-ANDROID_LATEST_VERSION = "9.0.14"
+ANDROID_LATEST_VERSION = "9.0.15"
 
 
 # Matrix-уведомления (доп. канал к Telegram)

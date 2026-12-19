@@ -1,3 +1,9 @@
+## [9.0.15] - 2026-12-19
+
+### Added
+- RU: Диагностика отделяет тихие часы от задержек доставки. Если задание Telegram или Matrix застряло на 10 минут, администраторы получают предупреждение через другой канал и Android.
+- EN: Diagnostics separate quiet hours from delivery delays. A Telegram or Matrix job stalled for 10 minutes triggers an admin alert through the other channel and Android.
+
 ## [9.0.14] - 2026-12-19
 
 ### Added

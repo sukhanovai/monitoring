@@ -17,14 +17,14 @@ def test_channels_snapshot(split, monkeypatch):
     route = {"active_port": 1083, "primary": False, "backup": True, "checked_at": now}
     runtime.write("telegram_route", route)
     queue = SimpleNamespace(
-        stats=lambda: {"telegram": {"pending": 2, "retry": 1, "sending": 4, "sent": 99}},
-        oldest_pending_seconds=lambda: {"telegram": 70},
+        backlog=lambda: {"telegram": {"waiting": 3, "sending": 4, "oldest": now - 70, "quiet": 9}},
     )
     monkeypatch.setattr(alerts, "_outbox", queue)
     result = diagnostics.report()
     assert "порт 1083" in result and "Основной · недоступен" in result
     assert "Резервный · доступен" in result
     assert "ждут 3, отправляются 4, старейшее задание 70 с" in result
+    assert "тихие часы 9" in result
     runtime.write("telegram_route", dict(route, checked_at=now - 36))
     assert "1083" not in diagnostics.report()
     runtime.write("telegram_route", route)
