@@ -1,12 +1,12 @@
 """
 /bot/handlers/settings_handlers/supplier_stock.py
-Server Monitoring System v9.0.15
+Server Monitoring System v9.0.16
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Supplier stock UI handlers extracted from
 bot/handlers/settings_handlers/_legacy.py (PR7b серии оптимизации).
 Система мониторинга серверов
-Версия: 9.0.15
+Версия: 9.0.16
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Самодостаточный блок UI Telegram-бота для настроек supplier-stock
@@ -2810,9 +2810,10 @@ def show_supplier_stock_source_settings(update, context, source_id: str):
     discover = source.get("discover")
     discover_text = "не задано"
     if isinstance(discover, dict):
-        discover_text = _escape_pattern_text(
-            f"{discover.get('url', '')} | {discover.get('pattern', '')} | {discover.get('prefix', '')}"
-        )
+        discover_text = f"{discover.get('url', '')} | {discover.get('pattern', '')} | {discover.get('prefix', '')}"
+        if discover.get("yandex_filename"):
+            discover_text += f" | yandex:{discover['yandex_filename']}"
+        discover_text = _escape_pattern_text(discover_text)
     vars_map = source.get("vars") or {}
     vars_text = (
         ", ".join([f"{key}={value}" for key, value in vars_map.items()])
@@ -3702,7 +3703,7 @@ def supplier_stock_start_source_field_edit(update, context, source_id: str, fiel
     prompts = {
         "name": "Введите название источника (или '-' чтобы оставить):",
         "url": "Введите URL для скачивания (или '-' чтобы оставить):",
-        "discover": "Введите параметры поиска URL (URL | regex | prefix), '-' чтобы оставить или 'none' чтобы очистить:",
+        "discover": "Введите URL | regex | prefix. Для папки Яндекс Диска добавьте | yandex:Moskva.xlsx. '-' оставить, 'none' очистить:",
         "vars": "Введите переменные подстановки key=value через запятую, '-' чтобы оставить или 'none' чтобы очистить:",
         "output_name": "Введите имя файла назначения (или '-' чтобы оставить):",
         "auth": "Введите login:password, '-' чтобы оставить или 'none' чтобы очистить:",
@@ -5847,6 +5848,7 @@ def supplier_stock_handle_source_input(update, context):
         context.user_data["supplier_stock_source_data"] = source_data
         update.message.reply_text(
             "Если нужно искать ссылку на странице, введите URL, regex и префикс через '|'.\n"
+            "Для папки Яндекс Диска добавьте четвёртое поле: yandex:Moskva.xlsx.\n"
             "Пример: http://site/page | ostatki_msk_ot_[^\"']*\\.xls | http://site/f/\n"
             "Введите '-' если не нужно:"
         )
@@ -6016,6 +6018,7 @@ def supplier_stock_handle_source_edit_input(update, context):
         context.user_data["supplier_stock_edit_source_stage"] = "discover"
         update.message.reply_text(
             "Введите параметры поиска ссылки на странице в формате URL | regex | prefix, "
+            "для Яндекс Диска добавьте | yandex:Moskva.xlsx, "
             "'-' чтобы оставить текущее или 'none' чтобы очистить.\n"
             "Пример: http://site/page | ostatki_msk_ot_[^\"']*\\.xls | http://site/f/"
         )
@@ -6321,7 +6324,15 @@ def _parse_supplier_discover(raw_value: str) -> dict | None:
     prefix = parts[2] if len(parts) > 2 else ""
     if not url or not pattern:
         return None
-    return {"url": url, "pattern": pattern, "prefix": prefix}
+    result = {"url": url, "pattern": pattern, "prefix": prefix}
+    if len(parts) == 4 and parts[3].startswith("yandex:"):
+        filename = parts[3][len("yandex:") :].strip()
+        if not filename or "/" in filename or "\\" in filename:
+            return None
+        result["yandex_filename"] = filename
+    elif len(parts) > 3:
+        return None
+    return result
 
 
 def _parse_supplier_options(raw_value: str) -> dict | None:

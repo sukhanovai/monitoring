@@ -1,11 +1,11 @@
 """
 /app/modules/debug.py
-Server Monitoring System v9.0.15
+Server Monitoring System v9.0.16
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Debugging and diagnostics module
 Система мониторинга серверов
-Версия: 9.0.15
+Версия: 9.0.16
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Модуль отладки и диагностики
