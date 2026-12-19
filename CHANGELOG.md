@@ -1,3 +1,9 @@
+## [9.0.16] - 2026-12-19
+
+### Added
+- RU: Загрузка остатков из публичной папки Яндекс Диска с поиском последнего файла по дате в имени и проверкой XLSX. Поддерживает новый источник Промэлектро.
+- EN: Public Yandex Disk folder downloads select the newest dated filename and validate XLSX, supporting the new Promelektro stock source.
+
 ## [9.0.15] - 2026-12-19
 
 ### Added

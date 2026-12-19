@@ -1,14 +1,81 @@
 import csv
+import io
+import json
 from copy import deepcopy
 from datetime import datetime
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import Mock
+from urllib.parse import parse_qs, urlparse
 
 import pytest
 
 from extensions import supplier_stock_files as stock
 from extensions.supplier_stock_files import _run_processing_rule
+
+
+def test_yandex_public_folder_selects_latest_moscow_across_pages():
+    folder = "https://disk.360.yandex.ru/d/example"
+    page_url = "https://supplier.example/stock"
+    download = "https://download.example/stock.xlsx"
+    downloaded_paths = []
+
+    def item(name, kind="file"):
+        return {"name": name, "type": kind, "path": "/" + name}
+
+    pages = [
+        [
+            item("31.01.2026 - Moskva.xlsx"),
+            item("03.02.2026 - Ekaterinburg.xlsx"),
+            item("31.02.2026 - Moskva.xlsx"),
+        ],
+        [
+            item("01.02.2026 - Moskva.xlsx"),
+            item("04.02.2026 - Moskva.xlsx", "dir"),
+            item("02.02.2025 - Moskva.xlsx"),
+        ],
+    ]
+
+    def open_url(request, timeout):
+        if request.full_url == page_url:
+            return io.BytesIO(f'<a href="{folder}">stock</a>'.encode())
+        parsed = urlparse(request.full_url)
+        params = parse_qs(parsed.query)
+        assert params["public_key"] == [folder]
+        if parsed.path.endswith("/download"):
+            downloaded_paths.extend(params["path"])
+            payload = {"href": download}
+        else:
+            offset = int(params["offset"][0])
+            payload = {"type": "dir", "_embedded": {"items": pages[offset // 3], "total": 6}}
+        return io.BytesIO(json.dumps(payload).encode())
+
+    opener = SimpleNamespace(open=open_url)
+    result = stock._discover_url(
+        {
+            "url": page_url,
+            "pattern": r'https://disk\.360\.yandex\.ru/d/[^"]+',
+            "yandex_filename": "Moskva.xlsx",
+        },
+        opener,
+        datetime(2026, 12, 19),
+        {},
+        15,
+    )
+    assert result == {"success": True, "url": download, "remote_name": "01.02.2026 - Moskva.xlsx"}
+    assert downloaded_paths == ["/01.02.2026 - Moskva.xlsx"]
+
+
+def test_yandex_folder_without_matching_file_fails():
+    opener = SimpleNamespace(
+        open=lambda *args, **kwargs: io.BytesIO(
+            b'{"type":"dir","_embedded":{"items":[],"total":0}}'
+        )
+    )
+    with pytest.raises(ValueError, match="Moskva.xlsx"):
+        stock._discover_yandex_file(
+            opener, "https://disk.360.yandex.ru/d/example", "Moskva.xlsx", 10
+        )
 
 
 @pytest.mark.parametrize("merge_columns", [False, True])

@@ -1,11 +1,11 @@
 """
 /extensions/supplier_stock_files.py
-Server Monitoring System v9.0.15
+Server Monitoring System v9.0.16
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Supplier stock files downloader
 Система мониторинга серверов
-Версия: 9.0.15
+Версия: 9.0.16
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Получение файлов остатков поставщиков
@@ -17,6 +17,7 @@ import base64
 import csv
 import ftplib
 import http.client
+import io
 import json
 import logging
 import math
@@ -39,7 +40,7 @@ from http import cookiejar
 from pathlib import Path, PureWindowsPath
 from typing import Any, Dict, Iterable, List
 from urllib.error import HTTPError
-from urllib.parse import urljoin, urlparse
+from urllib.parse import urlencode, urljoin, urlparse
 from urllib.request import (
     HTTPBasicAuthHandler,
     HTTPCookieProcessor,
@@ -598,11 +599,13 @@ def _download_http(
             return pre_result
 
     discover = source.get("discover")
+    remote_name = None
     if discover:
         discover_result = _discover_url(discover, opener, now, render_context, timeout)
         if not discover_result.get("success"):
             return discover_result
         url = discover_result.get("url", "")
+        remote_name = discover_result.get("remote_name")
     else:
         url = _render_template(str(source.get("url", "")), now, render_context)
 
@@ -634,7 +637,7 @@ def _download_http(
         getattr(response, "status", "unknown"),
         response_length,
         read_chunk_size,
-        url,
+        remote_name or url,
     )
 
     try:
@@ -678,6 +681,16 @@ def _download_http(
 
             data = b"".join(data_chunks)
 
+        if remote_name and remote_name.lower().endswith(".xlsx"):
+            try:
+                with zipfile.ZipFile(io.BytesIO(data)) as archive:
+                    if "xl/workbook.xml" not in archive.namelist():
+                        raise ValueError("нет книги Excel")
+                    if archive.testzip() is not None:
+                        raise ValueError("архив повреждён")
+            except (ValueError, zipfile.BadZipFile) as exc:
+                return {"success": False, "error": f"Яндекс Диск: некорректный XLSX ({exc})"}
+
         include_headers = bool(source.get("include_headers"))
         append_mode = bool(source.get("append"))
         if include_headers:
@@ -701,6 +714,7 @@ def _download_http(
             "success": True,
             "bytes": output_path.stat().st_size,
             "path": str(output_path),
+            **({"remote_name": remote_name} if remote_name else {}),
         }
     finally:
         try:
@@ -784,7 +798,63 @@ def _discover_url(
     discovered = match.group(0)
     if prefix:
         discovered = prefix + discovered
+    if discover.get("yandex_filename"):
+        try:
+            return _discover_yandex_file(
+                opener, discovered, str(discover["yandex_filename"]), timeout
+            )
+        except Exception as exc:
+            return {"success": False, "error": f"Яндекс Диск: {exc}"}
     return {"success": True, "url": discovered}
+
+
+def _discover_yandex_file(opener, folder_url: str, filename: str, timeout: int) -> Dict[str, Any]:
+    """Resolve the latest DD.MM.YYYY - filename in a public Disk folder."""
+    parsed = urlparse(folder_url)
+    if parsed.scheme != "https" or parsed.hostname not in (
+        "disk.360.yandex.ru",
+        "disk.yandex.ru",
+        "yadi.sk",
+    ):
+        raise ValueError("ожидалась публичная HTTPS-ссылка Яндекс Диска")
+    endpoint = "https://cloud-api.yandex.net/v1/disk/public/resources"
+
+    def request(suffix="", **params):
+        url = endpoint + suffix + "?" + urlencode({"public_key": folder_url, **params})
+        with opener.open(Request(url), timeout=timeout) as response:
+            return json.load(response)
+
+    pattern = re.compile(r"(\d{2}\.\d{2}\.\d{4})\s*-\s*" + re.escape(filename), re.I)
+    offset = 0
+    latest = None
+    while True:
+        page = request(limit=100, offset=offset)
+        if page.get("type") != "dir":
+            raise ValueError("публичная ссылка должна вести на папку")
+        embedded = page.get("_embedded", {})
+        items = embedded.get("items", [])
+        for item in items:
+            match = pattern.fullmatch(item.get("name", ""))
+            if item.get("type") != "file" or not match:
+                continue
+            try:
+                date = datetime.strptime(match.group(1), "%d.%m.%Y")
+            except ValueError:
+                continue
+            candidate = (date, item["name"], item["path"])
+            if latest is None or candidate > latest:
+                latest = candidate
+        offset += len(items)
+        if offset >= embedded.get("total", offset):
+            break
+        if not items:
+            raise ValueError("не удалось получить полный список файлов")
+    if latest is None:
+        raise ValueError(f"не найден датированный файл {filename}")
+    link = request("/download", path=latest[2])
+    if urlparse(link["href"]).scheme != "https":
+        raise ValueError("небезопасная ссылка скачивания")
+    return {"success": True, "url": link["href"], "remote_name": latest[1]}
 
 
 def _run_shell_command(
