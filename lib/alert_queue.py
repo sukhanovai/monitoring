@@ -240,6 +240,27 @@ class AlertQueue:
                 for c in CHANNELS
             }
 
+    def backlog(self):
+        """One snapshot of unfinished work. Never count delay alerts as a new incident."""
+        with self.db() as db:
+            return {
+                row["channel"]: dict(row)
+                for row in db.execute(
+                    """SELECT channel,
+                        sum(quiet) AS quiet,
+                        sum(state!='sending' AND NOT quiet) AS waiting,
+                        sum(state='sending' AND NOT quiet) AS sending,
+                        min(CASE WHEN NOT quiet THEN created END) AS oldest,
+                        min(CASE WHEN NOT quiet AND NOT coalesce(json_extract(body,'$.delay_alert'),0)
+                                 THEN id END) AS head
+                    FROM (SELECT d.channel,d.id,d.state,e.created,e.body,
+                          coalesce(d.error='quiet',0) AS quiet
+                          FROM deliveries d JOIN events e USING(event)
+                          WHERE d.finished IS NULL)
+                    GROUP BY channel"""
+                )
+            }
+
     def oldest_pending_seconds(self):
         with self.db() as db:
             return {

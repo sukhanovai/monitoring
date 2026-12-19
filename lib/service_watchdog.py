@@ -105,7 +105,7 @@ def problem(role, pid, started, now):
     return ""
 
 
-def notify(state, role, message, now):
+def notify(state, role, message, now, *, delay=False):
     event = {
         "id": uuid4().hex,
         "at": int(now),
@@ -113,6 +113,8 @@ def notify(state, role, message, now):
         "kind": "service",
         "message": f"{NAMES[role]} · {datetime.fromtimestamp(now):%d.%m %H:%M} · {message}",
     }
+    if delay:
+        event["delayed_channel"] = role
     log.warning("%s", event["message"])
     state["events"] = (state.get("events", []) + [event])[-64:]
     state["pending"] = (state.get("pending", []) + [event])[-64:]
@@ -135,10 +137,13 @@ def publish(event):
             for room in target["matrix"]
             if room.startswith("!") and alerts._matrix_homeserver
         )
+    delayed = event.get("delayed_channel")
+    recipients = [target for target in recipients if target[0] != delayed]
     if recipients:
         alerts._outbox.enqueue(
             dict(
                 service_alert=True,
+                delay_alert=bool(delayed),
                 message=event["message"],
                 level="critical",
                 homeserver=alerts._matrix_homeserver,
@@ -223,7 +228,28 @@ def check(state, role, now, mono):
         notify(state, role, "systemd не подтвердил запрос перезапуска", now)
 
 
+def check_delivery(state, queue, now, mono):
+    snapshot = queue.backlog()
+    for channel in ("telegram", "matrix"):
+        head = snapshot.get(channel, {}).get("head")
+        item = state.setdefault("delivery", {}).setdefault(channel, {})
+        if head is None:
+            if item.get("incident"):
+                notify(state, channel, "очередь без задержанных заданий", now, delay=True)
+            item.clear()
+            continue
+        # A long pause in observations or a new oldest job starts a fresh window.
+        if item.get("head") != head or not 0 <= mono - item["last"] <= 60:
+            item.update(head=head, since=mono)
+        item["last"] = mono
+        if not item.get("incident") and mono - item["since"] >= 600:
+            item["incident"] = True
+            notify(state, channel, "задание в очереди не завершено за 10 минут", now, delay=True)
+
+
 def tick():
+    from lib import alerts
+
     state = runtime.read(KEY, {})
     state["enabled"] = os.getenv("COMDONE_SERVICE_RECOVERY") == "1"
     for role in NAMES:
@@ -234,6 +260,10 @@ def tick():
             item = state.setdefault("services", {}).setdefault(role, {})
             item["status"] = "unknown"
             item.pop("since", None)
+    try:
+        check_delivery(state, alerts._outbox, time.time(), time.monotonic())
+    except Exception:
+        log.exception("Cannot verify delivery delays")
     state["timestamp"] = time.time()
     runtime.write(KEY, state)
     while state.get("pending"):

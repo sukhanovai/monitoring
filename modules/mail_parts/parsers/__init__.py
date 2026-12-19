@@ -1,11 +1,11 @@
 """
 /modules/mail_parts/parsers/__init__.py
-Server Monitoring System v9.0.14
+Server Monitoring System v9.0.15
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Parser-mixins для BackupProcessor (PR6c серии оптимизации).
 Система мониторинга серверов
-Версия: 9.0.14
+Версия: 9.0.15
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Пять mixin'ов, по одному на семейство писем-отчётов: Proxmox vzdump,

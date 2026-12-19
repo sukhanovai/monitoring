@@ -1,11 +1,11 @@
 """
 /modules/mail_parts/parsers/stock_load.py
-Server Monitoring System v9.0.14
+Server Monitoring System v9.0.15
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 StockLoadParserMixin — часть BackupProcessor (PR6c серии оптимизации).
 Система мониторинга серверов
-Версия: 9.0.14
+Версия: 9.0.15
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Mixin StockLoadParserMixin; объединяется с другими mixin'ами в BackupProcessor.

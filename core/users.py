@@ -1,11 +1,11 @@
 """
 /core/users.py
-Server Monitoring System v9.0.14
+Server Monitoring System v9.0.15
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Multi-user registry: users, their channels and personal preferences
 Система мониторинга серверов
-Версия: 9.0.14
+Версия: 9.0.15
 Автор: Александр Суханов (c)
 Лицензия: MIT
 

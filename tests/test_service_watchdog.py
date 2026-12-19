@@ -176,3 +176,48 @@ def test_queued_alerts_only_for_admins(watch, monkeypatch):
     )
     wd.publish({"id": "abc", "message": "test"})
     assert rows == [("telegram", "123", 3), ("matrix", "!room:test", 3)]
+    for channel, other in [("telegram", "matrix"), ("matrix", "telegram")]:
+        rows.clear()
+        wd.publish({"id": "delay", "message": "test", "delayed_channel": channel})
+        assert [target[0] for target in rows] == [other]
+
+
+def test_delivery_delay_filters_quiet_and_does_not_restart(watch, tmp_path):
+    from lib.alert_queue import AlertQueue
+
+    q = AlertQueue(tmp_path / "alerts.db", None, None, lambda: 10)
+    state = {"enabled": True}
+    q.enqueue({}, [("telegram", "123", 1), ("matrix", "!room:test", 1)])
+    q.finish(q.claim("matrix"), "retry", "quiet")
+    q.enqueue({"delay_alert": True}, [("matrix", "!other:test", 1)])
+    assert q.backlog()["matrix"]["quiet"] == 1
+    assert q.backlog()["matrix"]["head"] is None
+    assert q.backlog()["telegram"]["waiting"] == 1
+    for t in range(0, 600, 15):
+        wd.check_delivery(state, q, t, t)
+    assert not state.get("events")
+    wd.check_delivery(state, q, 600, 600)
+    assert state["events"][0]["delayed_channel"] == "telegram"
+    runtime.write(wd.KEY, state)
+    state = runtime.read(wd.KEY)
+    rows = q.claim("telegram")
+    assert q.backlog()["telegram"]["sending"] == 1
+    wd.check_delivery(state, q, 615, 615)
+    assert len(state["events"]) == 1
+    q.finish(rows, "failed")
+    wd.check_delivery(state, q, 630, 630)
+    wd.check_delivery(state, q, 645, 645)
+    assert len(state["events"]) == 2
+    assert "без задержанных" in state["events"][-1]["message"]
+    assert not watch.calls
+
+
+def test_interrupted_observation_and_changing_jobs_reset_timer(watch):
+    state = {}
+    item = {"head": 1}
+    q = SimpleNamespace(backlog=lambda: {"matrix": item})
+    for t in (0, *range(600, 1200, 30)):
+        wd.check_delivery(state, q, t, t)
+    item["head"] = 2
+    wd.check_delivery(state, q, 1200, 1200)
+    assert not state.get("events")
