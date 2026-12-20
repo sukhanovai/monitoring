@@ -132,6 +132,13 @@ def test_telegram(setup, monkeypatch):
 
     from bot.handlers import base, commands
 
+    # Smoke CI supplies import-only Telegram stubs without constructors.
+    monkeypatch.setattr(
+        commands, "InlineKeyboardButton", lambda text, **kw: SimpleNamespace(text=text, **kw)
+    )
+    monkeypatch.setattr(
+        commands, "InlineKeyboardMarkup", lambda rows: SimpleNamespace(inline_keyboard=rows)
+    )
     monkeypatch.setattr(commands, "check_access", lambda _: True)
     monkeypatch.setattr(base, "current_user", lambda _: ADMIN)
     replies = []
