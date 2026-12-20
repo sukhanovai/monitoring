@@ -1,3 +1,11 @@
+## [9.0.18] - 2026-12-20
+
+### Added
+- RU: Пробная загрузка по публичной ссылке и через Яндекс Диск, подсказки по колонкам и первой строке товаров, обработка образца без выгрузки и проверка чтения каталогов.
+- EN: Public URL and Yandex Disk sample downloads, suggested columns and first data row, processing previews without exports, and read-only destination checks.
+- RU: Просмотр последних архивных XLSX и CSV в мастере поставщиков и выбор колонок по заголовкам до сохранения.
+- EN: Preview the latest archived XLSX or CSV and select columns by header before saving supplier settings.
+
 ## [9.0.17] - 2026-12-20
 
 ### Added

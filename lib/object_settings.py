@@ -361,6 +361,23 @@ def save_supplier(d):
 
 
 def screen(d):
+    if d.get("step") == "result":
+        buttons = [("К параметрам", "summary")]
+        if d.get("sample"):
+            buttons.insert(0, ("Назад к образцу", "preview"))
+        return d["result"], buttons, False
+    if d.get("step") == "preview":
+        from lib.supplier_preview import preview
+
+        try:
+            cfg = stock_config()
+            if version(cfg) != d["version"]:
+                raise ValueError("Настройки изменились. Откройте поставщика заново.")
+            return preview(cfg, d)
+        except ValueError as exc:
+            advance(d, "summary", "")
+            text, buttons, accept = screen(d)
+            return str(exc) + "\n\n" + text, buttons, accept
     step = d.get("step", "home")
     if step == "home":
         return (
@@ -415,6 +432,11 @@ def screen(d):
         buttons = [(x, ["value", x]) for x in CHOICES.get(f, [])]
         if d.get("guided"):
             text.insert(1, f"Шаг {list(v).index(f)+1} из {len(v)}")
+            if f == "data_row" and d["kind"] in ("download", "yandex") and v.get("ext") != "xls":
+                buttons.append(("Скачать пробу и выбрать колонки", "download_sample"))
+                text.append(
+                    "После выбора проверьте формат и каталог в карточке. Источник пока выключен."
+                )
             if v[f] or f == "upload_subdir":
                 buttons.append(("Оставить и далее", "keep"))
             if f != "name":
@@ -438,14 +460,57 @@ def screen(d):
     items = [(LABEL[k], ["edit", k]) for k in v if not (k == "ip" and d.get("key"))]
     text = title + "\n" + "\n".join(f"{LABEL[k]} · {x or '—'}" for k, x in v.items())
     if d.get("key") and d["kind"] != "server":
+        if "quantity" in v:
+            items.insert(0, ("Просмотр строк из архива", "preview"))
         text += "\nРасширенные правила и доступы — в настройках остатков поставщиков."
+    if d["kind"] != "server":
+        items.insert(0, ("Проверить каталоги · чтение", "directories"))
+        if "quantity" in v and ("page" in v or "url" in v) and v.get("ext") != "xls":
+            items.insert(0, ("Скачать пробу и выбрать колонки", "download_sample"))
     if v != d["old"]:
         items.insert(0, ("Сравнить и проверить", "review"))
     return text, items + [("Отменить" if v != d["old"] else "Назад", "list")], False
 
 
+def run_check(d, action):
+    from lib.supplier_preview import trial_result
+    from lib.supplier_trial import TrialError, check_directories, download_sample
+
+    cfg = stock_config()
+    if version(cfg) != d["version"]:
+        raise ValueError("Настройки изменились. Откройте поставщика заново.")
+    try:
+        if action == "download_sample":
+            sample = download_sample(d["values"])
+            d.update(step="preview", sample=sample, trial=True, pick=None)
+        elif action == "preview":
+            d.update(step="preview", pick=None)
+        else:
+            result = trial_result(cfg, d) if action == "dry_run" else check_directories(cfg, d)
+            d.update(step="result", result=result)
+    except Exception as exc:
+        log.warning("Supplier check %s failed: %s", action, type(exc).__name__)
+        if isinstance(exc, TrialError) or (type(exc) is ValueError and action == "dry_run"):
+            raise
+        raise ValueError(
+            "Проверка не удалась. Проверьте доступность, ссылку и формат файла."
+        ) from exc
+
+
 def advance(d, action, value):
-    if action == "cancel":
+    if action[0] == "suggest":
+        for field, proposed in action[1].items():
+            d["values"][field] = validate(field, proposed, d["values"][field])
+    elif action[0] == "pick":
+        d["pick"] = action[1:]
+    elif action[0] == "column":
+        _, field, index, col = action
+        values = d["values"]
+        parts = values[field].split(",")
+        parts[index] = str(col)
+        values[field] = validate(field, ",".join(parts), values[field])
+        d["pick"] = None
+    elif action == "cancel":
         d.clear()
     elif action in ("server", "stock"):
         d.update(section=action, step="list")
@@ -473,6 +538,8 @@ def advance(d, action, value):
     elif action[0] == "edit":
         d.update(step="field", field=action[1], guided=False)
     elif action == "summary":
+        for key in ("sample", "trial", "result", "pick"):
+            d.pop(key, None)
         d.update(step="summary", guided=False)
     elif action == "back":
         keys = list(d["values"])
@@ -529,6 +596,7 @@ def _session(actor, command, source):
         row = db.execute("SELECT body FROM drafts WHERE owner=?", (owner,)).fetchone()
         d = json.loads(row[0]) if row else {}
         note = ""
+        rendered = None
         if command:
             code, _, value = command.strip().partition(" ")
             try:
@@ -538,12 +606,30 @@ def _session(actor, command, source):
                     action = d["actions"][code]
                 else:
                     raise ValueError("Шаг устарел. Используйте актуальные кнопки.")
-                note = advance(d, action, value)
+                if action in ("download_sample", "directories", "preview", "dry_run"):
+                    # Network and workbook reads must not block other administrators.
+                    db.commit()
+                    try:
+                        run_check(d, action)
+                        rendered = screen(d)
+                    finally:
+                        db.execute("BEGIN IMMEDIATE")
+                        current = db.execute(
+                            "SELECT body FROM drafts WHERE owner=?", (owner,)
+                        ).fetchone()
+                        if current != row:
+                            rendered = None
+                            d = json.loads(current[0]) if current else {}
+                            raise ValueError(
+                                "Черновик изменился во время проверки. Результат отброшен."
+                            )
+                else:
+                    note = advance(d, action, value)
                 if action == "save":
                     log.info("Object saved by admin %s via %s", owner, source)
             except ValueError as exc:
                 note = str(exc)
-        text, buttons, accept = screen(d)
+        text, buttons, accept = rendered or screen(d)
         token = secrets.token_hex(4)
         d["input"] = token if accept else ""
         d["actions"] = {f"{token}.{i}": action for i, (_, action) in enumerate(buttons, 1)}

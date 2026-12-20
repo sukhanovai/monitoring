@@ -1,11 +1,11 @@
 """
 /extensions/supplier_stock_files.py
-Server Monitoring System v9.0.17
+Server Monitoring System v9.0.18
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Supplier stock files downloader
 Система мониторинга серверов
-Версия: 9.0.17
+Версия: 9.0.18
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Получение файлов остатков поставщиков
@@ -3382,6 +3382,8 @@ def _process_variant(
     data_row: int,
     input_index: int | None,
     source_name: str | None,
+    *,
+    preview_only: bool = False,
 ) -> Dict[str, Any]:
     article_col = int(variant.get("article_col") or 0)
     if article_col <= 0:
@@ -3483,6 +3485,7 @@ def _process_variant(
             and orc_input_match
             and orc_output_index_effective - 1 in column_indices
         )
+        accepted = 0
         for idx in column_indices:
             column_index = data_columns[idx]
             use_column_for_orc = orc_active and idx + 1 == orc_output_index_effective
@@ -3517,6 +3520,7 @@ def _process_variant(
                 article_value = _apply_article_postfix(
                     f"{article_prefix}{article_transformed}", article_postfix
                 )
+                accepted += 1
                 if merge_data_columns:
                     quantity = Decimal(quant_value)
                     if quantity.is_finite():
@@ -3543,6 +3547,14 @@ def _process_variant(
                 [article, format(quantity.normalize(), "f")]
                 for article, quantity in quantities_by_article.items()
             ]
+        if preview_only:
+            outputs.append({
+                "rows": len(items),
+                "excluded": len(rows) * len(column_indices) - accepted,
+                "merged": accepted - len(items),
+                "sample": items[:3],
+            })
+            continue
         output_path = _resolve_output_path(file_path.parent, rendered_output_name, output_format)
         output_path = _write_output_file(output_path, output_format, ["Art.", "Quant."], items)
 
