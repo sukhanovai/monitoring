@@ -1,11 +1,11 @@
 """
 /bot/handlers/settings_handlers.py
-Server Monitoring System v9.0.16
+Server Monitoring System v9.0.17
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Handlers for managing settings via a bot
 Система мониторинга серверов
-Версия: 9.0.16
+Версия: 9.0.17
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Обработчики для управления настройками через бота
@@ -164,6 +164,7 @@ def settings_command(update, context):
     keyboard.extend(
         [
             [InlineKeyboardButton("🔐 Аутентификация", callback_data="settings_auth")],
+            [InlineKeyboardButton("🗂 Серверы и поставщики", callback_data="objects|")],
             [InlineKeyboardButton("🖥️ Серверы", callback_data="settings_servers")],
         ]
     )

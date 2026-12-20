@@ -1,11 +1,11 @@
 """
 /bot/handlers/commands.py
-Server Monitoring System v9.0.16
+Server Monitoring System v9.0.17
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Only commands, no inline buttons.
 Система мониторинга серверов
-Версия: 9.0.16
+Версия: 9.0.17
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Только команды, никаких inline-кнопок
@@ -36,9 +36,37 @@ def help_command(update, context):
 
     update.message.reply_text(
         "ℹ️ Используйте меню для управления мониторингом\n/history — история уведомлений чата"
+        "\n/objects — серверы и поставщики в личном чате"
         "\n/channels — диагностика каналов для администратора",
         parse_mode="Markdown",
     )
+
+
+def objects_command(update, context):
+    from bot.handlers.base import current_user
+    from lib.object_settings import allowed, interact
+
+    actor = current_user(update)
+    if (not check_access(update) or not allowed(actor)
+            or update.effective_chat.id != getattr(update.effective_user, "id", None)):
+        deny_access(update)
+        return
+    query = update.callback_query
+    if query:
+        query.answer()
+        action = query.data.partition("|")[2]
+    else:
+        action = update.message.text.partition(" ")[2]
+    page = interact(actor, action, "telegram")
+    text = page["text"]
+    if page["input"]:
+        text += "\nВведите одной строкой\n/objects " + page["input"] + " значение"
+    keyboard = InlineKeyboardMarkup([
+        [InlineKeyboardButton(item["label"], callback_data="objects|" + item["action"])]
+        for item in page["buttons"]
+    ])
+    reply = query.edit_message_text if query else update.message.reply_text
+    reply(text, reply_markup=keyboard, disable_web_page_preview=True)
 
 
 def channels_command(update, context):

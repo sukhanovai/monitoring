@@ -1,5 +1,6 @@
 package ru.monitoring.mobile.ui
 
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
@@ -32,6 +33,13 @@ private val AppLightColorScheme = lightColorScheme(
     surface = androidx.compose.ui.graphics.Color(0xFFFFFFFF),
     surfaceContainerHigh = androidx.compose.ui.graphics.Color(0xFFE1ECF6)
 )
+
+@Composable
+fun useDarkTheme(mode: String): Boolean = when (mode) {
+    "system" -> isSystemInDarkTheme()
+    "light" -> false
+    else -> true
+}
 
 @Composable
 fun MonitoringTheme(

@@ -1,3 +1,11 @@
+## [9.0.17] - 2026-12-20
+
+### Added
+- RU: Общий мастер добавления и редактирования серверов и поставщиков в вебе, Android, Telegram и Matrix. Поиск, черновик на сутки и сравнение перед сохранением.
+- EN: Shared server and supplier setup across web, Android, Telegram and Matrix with search, 24-hour drafts and change review.
+- RU: В настройках Android и веб-панели появился раздел «Интерфейс». Можно выбрать светлую, тёмную или системную тему. Выбор сохраняется на устройстве.
+- EN: Android and web settings now include an Appearance section with light, dark and system themes. Each device remembers its selection.
+
 ## [9.0.16] - 2026-12-19
 
 ### Added

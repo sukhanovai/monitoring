@@ -1,11 +1,11 @@
 """
 /bot/handlers/callbacks.py
-Server Monitoring System v9.0.16
+Server Monitoring System v9.0.17
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 A single router for callbacks.
 Система мониторинга серверов
-Версия: 9.0.16
+Версия: 9.0.17
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Единый router callback’ов.
@@ -166,6 +166,11 @@ def callback_router(update, context):
     if not check_access(update):
         deny_access(update)
         return
+
+    if data.startswith("objects|"):
+        from bot.handlers.commands import objects_command
+
+        return objects_command(update, context)
 
     if data.startswith("tunnel|"):
         from bot.handlers.commands import tunnel_callback

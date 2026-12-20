@@ -116,6 +116,7 @@ class MonitoringAppCallbacks(
     val onCancelServerEdit: () -> Unit,
     val onDeleteServer: (String) -> Unit,
     val onToggleServerMonitoring: (String, Boolean) -> Unit,
+    val onObjectSettings: suspend (String) -> ru.monitoring.mobile.api.ObjectSettingsPage,
     val onThemeModeChanged: (String) -> Unit,
     val onMorningNotificationsEnabledChanged: (Boolean) -> Unit,
     val onMarkMorningReportRead: () -> Unit,

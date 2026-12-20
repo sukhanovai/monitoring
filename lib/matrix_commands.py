@@ -1,11 +1,11 @@
 """
 /lib/matrix_commands.py
-Server Monitoring System v9.0.16
+Server Monitoring System v9.0.17
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Incoming commands from Matrix (sync + router + ACL + audit + reaction buttons + E2EE).
 Система мониторинга серверов
-Версия: 9.0.16
+Версия: 9.0.17
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Входящие команды из Matrix (sync + router + ACL + аудит + кнопки-реакции + E2EE).
@@ -2348,6 +2348,7 @@ class MatrixCommandBot:
 
     _SETTINGS_USAGE = (
         "⚙️ Управление настройками:\n"
+        "• !objects — серверы и поставщики, добавление и настройка\n"
         "• !settings — этот хелп и список параметров\n"
         "• !settings list [группа] — параметры с текущими значениями\n"
         "• !settings get <KEY> — значение одного параметра\n"
@@ -2917,6 +2918,7 @@ class MatrixCommandBot:
             "",
             "Команды с аргументом:",
             "• !check <имя|ip> — точечная проверка доступности сервера",
+            "• !objects — серверы и поставщики, добавление и настройка",
             "• !settings — хелп и список всех параметров",
             "• !settings list [группа] — параметры со значениями",
             "• !settings get <KEY> — значение настройки",
@@ -2949,6 +2951,7 @@ class MatrixCommandBot:
             "• !web — адрес и учётные данные веб-интерфейса\n"
             "• !web_login <логин> — логин входа в веб-интерфейс (пусто — очистить)\n"
             "• !web_password <пароль> — пароль входа в веб-интерфейс (пусто — очистить)\n"
+            "• !objects — серверы и поставщики, добавление и настройка\n"
             "• !settings — управление настройками (help/list/get/set)\n"
             "• !diag / !ping — диагностика command-bot\n\n"
             "Подсказка: открой !menu и жми кнопки-реакции под сообщением.\n"
@@ -3085,6 +3088,21 @@ class MatrixCommandBot:
             return command, self._handle_users(
                 normalized.split()[1:], sender=sender, room_id=room_id
             )
+        if command == "!objects":
+            from lib.object_settings import allowed, interact
+            from lib.tunnel_control import matrix_actor
+
+            actor = matrix_actor(room_id, sender)
+            if not allowed(actor):
+                return command, "⛔ Нужна личная привязка администратора."
+            page = await asyncio.to_thread(interact, actor, normalized.partition(" ")[2], "matrix")
+            lines = [page["text"]]
+            if page["input"]:
+                lines.append("!objects " + page["input"] + " значение")
+            for item in page["buttons"]:
+                lines.append("!objects " + item["action"] + " — " + item["label"])
+            return command, "\n".join(lines)
+
         if command == "!settings":
             return command, await self._handle_settings(normalized)
         if command == "!diag":
