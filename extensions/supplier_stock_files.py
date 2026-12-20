@@ -1,11 +1,11 @@
 """
 /extensions/supplier_stock_files.py
-Server Monitoring System v9.0.18
+Server Monitoring System v9.0.19
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Supplier stock files downloader
 Система мониторинга серверов
-Версия: 9.0.18
+Версия: 9.0.19
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Получение файлов остатков поставщиков
@@ -1459,7 +1459,25 @@ def process_supplier_stock_file(
 
 
 def run_supplier_stock_fetch() -> Dict[str, Any]:
-    config = get_supplier_stock_config()
+    from lib.supplier_center import execute
+
+    return execute(_fetch_sources)
+
+
+def _fetch_sources(config, sources, state):
+    from lib.supplier_center import publish
+
+    def completed(entry):
+        append_supplier_stock_report(entry)
+        results.append(entry)
+        summary = summarize_supplier_stock_entry(entry)
+        publish(
+            state,
+            done=state["done"] + 1,
+            errors=state["errors"] + int(summary["overall"] == "error"),
+            phase="Обработано",
+        )
+
     download_config = config.get("download", {})
     temp_dir = Path(
         download_config.get("temp_dir", DEFAULT_SUPPLIER_STOCK_CONFIG["download"]["temp_dir"])
@@ -1470,7 +1488,6 @@ def run_supplier_stock_fetch() -> Dict[str, Any]:
     )
     archive_dir.mkdir(parents=True, exist_ok=True)
 
-    sources = download_config.get("sources", [])
     now = datetime.now()
     results: List[Dict[str, Any]] = []
 
@@ -1491,6 +1508,7 @@ def run_supplier_stock_fetch() -> Dict[str, Any]:
             results.append({"source_id": source_id, "source_name": name, "status": "skipped"})
             continue
 
+        publish(state, phase="Получение", key=source_id, name=name)
         entry: Dict[str, Any] = {
             "timestamp": now.isoformat(),
             "source_id": source_id,
@@ -1517,8 +1535,7 @@ def run_supplier_stock_fetch() -> Dict[str, Any]:
                 rendered_url = _render_template(str(source.get("url", "")), now, render_context)
                 if not rendered_url:
                     entry.update({"status": "error", "error": "URL не задан"})
-                    append_supplier_stock_report(entry)
-                    results.append(entry)
+                    completed(entry)
                     _log("📦 Остатки поставщиков: %s -> error (URL не задан)", entry["source_id"])
                     continue
                 if output_name:
@@ -1540,6 +1557,7 @@ def run_supplier_stock_fetch() -> Dict[str, Any]:
             entry["status"] = "success" if result.get("success") else "error"
 
             if entry["status"] == "success" and output_path.exists():
+                publish(state, phase="Обработка")
                 if source.get("unpack_archive"):
                     unpacked_path = unpack_archive_file(output_path)
                     if unpacked_path:
@@ -1594,8 +1612,7 @@ def run_supplier_stock_fetch() -> Dict[str, Any]:
         except Exception as exc:
             entry.update({"status": "error", "error": str(exc)})
 
-        append_supplier_stock_report(entry)
-        results.append(entry)
+        completed(entry)
         if entry.get("status") == "error" and entry.get("error"):
             _log(
                 "📦 Остатки поставщиков: %s -> error (%s)",
@@ -1606,7 +1623,8 @@ def run_supplier_stock_fetch() -> Dict[str, Any]:
             _log("📦 Остатки поставщиков: %s -> %s", entry["source_id"], entry["status"])
 
     success_count = sum(1 for item in results if item.get("status") == "success")
-    cleanup_supplier_stock_archives(config, now)
+    if not state["retry"]:
+        cleanup_supplier_stock_archives(config, now)
     return {
         "total": len(results),
         "success": success_count,
@@ -1657,6 +1675,17 @@ def start_supplier_stock_scheduler() -> None:
                 _logger.exception("Ошибка планировщика остатков поставщиков (%s)", job)
             threading.Event().wait(30)
 
+    def _retry_loop() -> None:
+        from lib.supplier_center import execute
+
+        while True:
+            try:
+                execute(_fetch_sources, retry=True)
+            except Exception:
+                _logger.exception("Ошибка повтора загрузки остатков")
+            threading.Event().wait(10)
+
+    threading.Thread(target=_retry_loop, daemon=True, name="supplier-retry").start()
     threading.Thread(target=_loop, args=("download", run_supplier_stock_fetch), daemon=True).start()
     threading.Thread(
         target=_loop, args=("combined_export", run_supplier_stock_combined_export), daemon=True
@@ -2094,6 +2123,12 @@ def _transfer_processed_outputs(
     input_index: int | None = None,
     unprocessed_path: Path | None = None,
 ) -> Dict[str, Any]:
+    if source_kind == "download":
+        from lib.supplier_center import current_run, publish
+
+        state = current_run.get()
+        if state and state.get("key") == source_id:
+            publish(state, phase="Выгрузка")
     outputs, orc_outputs = _collect_processing_outputs(results)
     if source_kind in ("download", "mail") and source_id:
         stock_paths = [path for path in outputs if path not in orc_outputs]

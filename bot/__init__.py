@@ -1,11 +1,11 @@
 """
 /bot/__init__.py
-Server Monitoring System v9.0.18
+Server Monitoring System v9.0.19
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Telegram bot module
 Система мониторинга серверов
-Версия: 9.0.18
+Версия: 9.0.19
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Модуль Telegram-бота
