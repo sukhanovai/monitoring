@@ -1,11 +1,11 @@
 """
 /bot/handlers/settings_handlers/report.py
-Server Monitoring System v9.0.16
+Server Monitoring System v9.0.17
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Report composition settings UI (Telegram)
 Система мониторинга серверов
-Версия: 9.0.16
+Версия: 9.0.17
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Меню настройки состава утреннего/ручного отчёта: мультивыбор расширений,

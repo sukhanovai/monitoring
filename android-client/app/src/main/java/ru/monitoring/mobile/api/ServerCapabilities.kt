@@ -24,6 +24,7 @@ object ServerCapabilities {
     /** Путь эндпоинта (как в аннотации MonitoringApi) → метка возможности. */
     val ENDPOINT_CAPABILITIES: Map<String, String> = mapOf(
         "GET /v1/notifications/history" to "notification_history",
+        "POST /v1/settings/objects" to "object_settings",
     )
 
     fun supports(serverCapabilities: Set<String>, capability: String): Boolean =

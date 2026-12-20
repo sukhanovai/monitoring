@@ -1,11 +1,11 @@
 """
 /extensions/web_interface/__init__.py
-Server Monitoring System v9.0.16
+Server Monitoring System v9.0.17
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Web interface
 Система мониторинга серверов
-Версия: 9.0.16
+Версия: 9.0.17
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Веб-интерфейс
@@ -57,8 +57,21 @@ WEB_APP_HTML = r"""<!DOCTYPE html>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>🌐 Мониторинг серверов</title>
+<script>
+// Resolve the saved preference before the first paint, including the login screen.
+var systemTheme = window.matchMedia('(prefers-color-scheme: dark)');
+function readTheme(){
+  var saved = localStorage.getItem('mon_theme');
+  return saved === 'system' || saved === 'light' ? saved : 'dark';
+}
+function resolveTheme(mode){
+  return mode === 'system' ? (systemTheme.matches ? 'dark' : 'light') : mode;
+}
+document.documentElement.dataset.theme = resolveTheme(readTheme());
+</script>
 <style>
 :root{
+  color-scheme:dark;
   --bg:#0e1525; --bg2:#131c30; --panel:#172139; --panel2:#1d2a47;
   --border:#26334f; --border2:#33456a;
   --text:#e7edf7; --muted:#93a2bd; --faint:#64748b;
@@ -68,6 +81,9 @@ WEB_APP_HTML = r"""<!DOCTYPE html>
   --font:'Segoe UI',Roboto,Tahoma,system-ui,sans-serif;
 }
 [data-theme="light"]{
+  color-scheme:light;
+  --accent:#215cc1; --accent2:#214d9c;
+  --ok:#067459; --warn:#915500; --crit:#b72936; --info:#225fb2;
   --bg:#eef2f8; --bg2:#e6ecf5; --panel:#ffffff; --panel2:#f3f6fb;
   --border:#d8e0ee; --border2:#c3cfe4;
   --text:#11203a; --muted:#5a6b88; --faint:#8493ad;
@@ -224,6 +240,11 @@ input::placeholder{color:var(--faint)}
 .chip.on{background:linear-gradient(135deg,rgba(79,140,255,.22),rgba(79,140,255,.08));
   border-color:var(--accent);color:var(--text);font-weight:600}
 .chip .x{color:var(--crit);font-weight:700}
+.theme-options{display:flex;flex-wrap:wrap;gap:12px;border:0;margin:0 0 12px}
+.theme-options legend{margin-bottom:10px;font-weight:600}
+.theme-options input{width:auto;accent-color:var(--accent)}
+.theme-options label{min-height:44px}
+.theme-options label:focus-within{outline:2px solid var(--accent);outline-offset:2px}
 
 /* Modal */
 .modal-bg{position:fixed;inset:0;background:rgba(5,10,20,.66);backdrop-filter:blur(4px);
@@ -429,11 +450,25 @@ function toggleSidebar(force){
 }
 
 //==================== Theme ====================
-function applyTheme(t){
-  document.documentElement.setAttribute('data-theme',t);
-  localStorage.setItem('mon_theme',t);
-  $('themeBtn').textContent=(t==='light'?'🌙 Тёмная':'☀️ Светлая');
+function syncTheme(){
+  var mode=readTheme(), current=resolveTheme(mode);
+  document.documentElement.dataset.theme=current;
+  $('themeBtn').textContent=current==='light'?'🌙 Тёмная':'☀️ Светлая';
+  document.querySelectorAll('input[name="appearance"]').forEach(function(input){
+    input.checked=input.value===mode;
+    input.parentElement.classList.toggle('on',input.checked);
+  });
+  if($('themeStatus')) $('themeStatus').textContent=current==='dark'?'Сейчас тёмная тема':'Сейчас светлая тема';
 }
+function applyTheme(mode){
+  localStorage.setItem('mon_theme',mode);
+  syncTheme();
+}
+if(systemTheme.addEventListener) systemTheme.addEventListener('change',syncTheme);
+else systemTheme.addListener(syncTheme);
+window.addEventListener('storage',function(event){
+  if(event.key==='mon_theme'||event.key===null) syncTheme();
+});
 function toggleTheme(){
   applyTheme(document.documentElement.getAttribute('data-theme')==='light'?'dark':'light');
 }
@@ -683,7 +718,9 @@ async function delServer(ip,name){
 
 //==================== Settings ====================
 var SETTINGS_TABS=[
+  {id:'objects',ico:'🗂️',label:'Серверы и поставщики'},
   {id:'monitoring',ico:'📡',label:'Мониторинг'},
+  {id:'appearance',ico:'🎨',label:'Интерфейс'},
   {id:'bot',ico:'🤖',label:'Telegram'},
   {id:'matrix',ico:'💬',label:'Matrix'},
   {id:'time',ico:'🕒',label:'Время'},
@@ -711,6 +748,18 @@ function fieldTxt(id,label,val,ph,type){
 async function loadSettingsTab(){
   var b=$('setBody');
   try{
+    if(settingsTab==='objects') return settingsObjects(b,'');
+    if(settingsTab==='appearance'){
+      b.innerHTML=card('🎨','Интерфейс',
+        '<fieldset class="theme-options"><legend>Тема оформления</legend>'+
+        [['system','Как в системе'],['light','Светлая'],['dark','Тёмная']].map(function(option){
+          return '<label class="chip"><input type="radio" name="appearance" value="'+option[0]+
+            '" onchange="applyTheme(this.value)">'+option[1]+'</label>';
+        }).join('')+'</fieldset>'+
+        '<p id="themeStatus" role="status"></p><p class="hint">Выбор сохраняется в этом браузере. В режиме «Как в системе» тема меняется вместе с настройками устройства.</p>');
+      syncTheme();
+      return;
+    }
     if(settingsTab==='monitoring') return settingsMonitoring(b);
     if(settingsTab==='bot') return settingsBot(b);
     if(settingsTab==='matrix') return settingsMatrix(b);
@@ -720,6 +769,39 @@ async function loadSettingsTab(){
     if(settingsTab==='extensions') return settingsExtensions(b);
   }catch(e){ b.innerHTML='<div class="card"><div class="body empty"><span class="e">⚠️</span>'+esc(e.message)+'</div></div>'; }
 }
+async function settingsObjects(b,action){
+  b.innerHTML=card('🗂️','Серверы и поставщики','<div role="status">Загрузка…</div>');
+  var body=b.querySelector('.body');
+  function button(label,command){
+    var el=document.createElement('button');
+    el.className='btn';el.type='button';el.textContent=label;
+    el.onclick=function(){settingsObjects(b,command);};
+    return el;
+  }
+  try{
+    var page=await api('/v1/settings/objects',{method:'POST',body:{action:action}});
+    if(!b.contains(body))return;
+    body.innerHTML='<div style="white-space:pre-wrap;overflow-wrap:anywhere;margin-bottom:12px"></div>';
+    body.firstChild.textContent=page.text;
+    if(page.input){
+      var form=document.createElement('form');
+      form.className='btnrow';
+      form.innerHTML='<input aria-label="Введите значение" placeholder="Введите значение" required maxlength="240" autocomplete="off"><button class="btn" type="submit">Далее</button>';
+      form.onsubmit=function(e){
+        e.preventDefault();
+        if(form.firstChild.value.trim())settingsObjects(b,page.input+' '+form.firstChild.value.trim());
+      };
+      body.appendChild(form);form.firstChild.focus();
+    }
+    var row=document.createElement('div');row.className='btnrow';
+    page.buttons.forEach(function(item){row.appendChild(button(item.label,item.action));});
+    body.appendChild(row);
+  }catch(e){
+    body.textContent=e.message+' ';
+    body.appendChild(button('Загрузить текущий шаг',''));
+  }
+}
+
 function pickSettings(r){ return r.settings||r; }
 
 async function settingsMonitoring(b){
@@ -1103,7 +1185,7 @@ async function boot(){
 }
 
 (function init(){
-  applyTheme(localStorage.getItem('mon_theme')||'dark');
+  syncTheme();
   if(TOKEN) boot(); else { $('login').style.display='grid'; }
 })();
 </script>
@@ -9046,6 +9128,23 @@ def v1_extensions_actions():
         ),
         400,
     )
+
+
+@app.route("/v1/settings/objects", methods=["POST"])
+def object_settings_page():
+    from lib.object_settings import interact
+
+    ok, token = _validate_mobile_token(request.headers.get("Authorization"))
+    if not ok:
+        return jsonify(error="Требуется вход"), 401
+    actor = _tunnel_actor(token)
+    if not actor:
+        return jsonify(error="Нужен подтверждённый администратор"), 403
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict) or not isinstance(data.get("action"), str):
+        return jsonify(error="Некорректная команда"), 400
+    source = "android" if token.get("auth_type") == "db" else "web"
+    return jsonify(interact(actor, data["action"], source))
 
 
 @app.route("/v1/settings/monitoring", methods=["GET"])

@@ -1,11 +1,11 @@
 """
 /bot/handlers/settings_handlers/backups/proxmox.py
-Server Monitoring System v9.0.16
+Server Monitoring System v9.0.17
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Proxmox vzdump backup settings: hosts list CRUD, pattern menu/handlers. (PR7d).
 Система мониторинга серверов
-Версия: 9.0.16
+Версия: 9.0.17
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Выделено из bot/handlers/settings_handlers/_legacy.py. Имена сохранены —

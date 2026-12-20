@@ -1,11 +1,11 @@
 """
 /bot/handlers/__init__.py
-Server Monitoring System v9.0.16
+Server Monitoring System v9.0.17
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Handlers package exports
 Система мониторинга серверов
-Версия: 9.0.16
+Версия: 9.0.17
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Экспорт вспомогательных функций для регистрации обработчиков
@@ -22,6 +22,7 @@ from bot.handlers.commands import (
     control_panel_command,
     help_command,
     history_command,
+    objects_command,
     report_command,
     silent_mode_command,
     start_command,
@@ -35,6 +36,7 @@ def get_command_handlers():
         CommandHandler("start", start_command),
         CommandHandler("help", help_command),
         CommandHandler("history", history_command),
+        CommandHandler("objects", objects_command),
         CommandHandler("channels", channels_command),
         CommandHandler("check", check_command),
         CommandHandler("status", status_command),

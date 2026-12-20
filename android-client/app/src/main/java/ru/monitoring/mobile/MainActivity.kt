@@ -131,6 +131,7 @@ import ru.monitoring.mobile.notifications.ServerDownAlertWorker
 import ru.monitoring.mobile.storage.AppPreferences
 import ru.monitoring.mobile.ui.MainUiState
 import ru.monitoring.mobile.ui.MonitoringTheme
+import ru.monitoring.mobile.ui.useDarkTheme
 import ru.monitoring.mobile.ui.MainViewModel
 
 private val PROBLEM_BACKUP_MARKERS = listOf("❌", "⚠️", "🚨", "🆘", "⛔", "🔴", "🟠", "⚪")
@@ -2105,7 +2106,7 @@ class MainActivity : ComponentActivity() {
         setContent {
             val vm: MainViewModel = viewModel(factory = MainViewModel.Factory(applicationContext, preferences))
             val openMorningReport = intent?.getBooleanExtra(MorningReportWorker.EXTRA_OPEN_MORNING_REPORT, false) == true
-            MonitoringTheme(darkTheme = vm.state.themeMode != "light") {
+            MonitoringTheme(darkTheme = useDarkTheme(vm.state.themeMode)) {
                 LaunchedEffect(openMorningReport, downServersFromNotification) {
                     vm.loadInitialState()
                     if (openMorningReport) {
@@ -2222,6 +2223,7 @@ class MainActivity : ComponentActivity() {
                         onCancelServerEdit = vm::cancelServerEdit,
                         onDeleteServer = vm::deleteServer,
                         onToggleServerMonitoring = vm::toggleServerMonitoring,
+                        onObjectSettings = vm::objectSettings,
                         onThemeModeChanged = vm::setThemeMode,
                         onMorningNotificationsEnabledChanged = vm::setMorningReportNotificationsEnabled,
                         onMarkMorningReportRead = vm::markMorningReportRead,
@@ -3437,28 +3439,44 @@ private fun MonitoringApp(
                                 .verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
+                            Text("⚙️ Настройки", fontWeight = FontWeight.Bold, fontSize = 20.sp)
+                            if (ru.monitoring.mobile.api.ServerCapabilities.supports(
+                                    state.serverCapabilities, "object_settings"
+                                )) {
+                                ObjectSettingsPanel(callbacks.onObjectSettings)
+                            }
+                            val dark = useDarkTheme(state.themeMode)
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("⚙️ Настройки", fontWeight = FontWeight.Bold, fontSize = 20.sp)
-                                IconButton(
-                                    onClick = {
-                                        onThemeModeChanged(
-                                            if (state.themeMode == "light") "dark" else "light"
-                                        )
-                                    }
-                                ) {
-                                    Icon(
-                                        imageVector = if (state.themeMode == "light") {
-                                            Icons.Filled.DarkMode
-                                        } else {
-                                            Icons.Filled.LightMode
-                                        },
-                                        contentDescription = "Переключить тему"
+                                Column(Modifier.weight(1f)) {
+                                    Text("Интерфейс", fontWeight = FontWeight.SemiBold)
+                                    Text(
+                                        if (dark) "Сейчас тёмная тема" else "Сейчас светлая тема",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
+                                IconButton(
+                                    onClick = { onThemeModeChanged(if (dark) "light" else "dark") }
+                                ) {
+                                    Icon(
+                                        imageVector = if (dark) Icons.Filled.LightMode else Icons.Filled.DarkMode,
+                                        contentDescription = if (dark) "Включить светлую тему" else "Включить тёмную тему"
+                                    )
+                                }
+                            }
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf("system" to "Как в системе", "light" to "Светлая", "dark" to "Тёмная")
+                                    .forEach { (mode, title) ->
+                                        FilterChip(
+                                            selected = state.themeMode == mode,
+                                            onClick = { onThemeModeChanged(mode) },
+                                            label = { Text(title) }
+                                        )
+                                    }
                             }
                             FlowRow(
                                 modifier = Modifier.fillMaxWidth(),

@@ -144,6 +144,8 @@ data class TlsDiagnosticsResponse(
     val received: Boolean? = null,
 )
 
+data class ObjectSettingsPage(val text: String, val buttons: List<MenuOption>, val input: String = "")
+
 data class MenuOption(
     val label: String? = null,
     val action: String? = null,

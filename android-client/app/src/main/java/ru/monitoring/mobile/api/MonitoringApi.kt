@@ -39,6 +39,9 @@ interface MonitoringApi {
     @POST("v1/control/actions")
     suspend fun runControlAction(@Body request: ControlActionRequest): ControlActionResult
 
+    @POST("v1/settings/objects")
+    suspend fun objectSettings(@Body request: ControlActionRequest): ObjectSettingsPage
+
     @GET("v1/control/status")
     suspend fun getControlStatus(): ControlStatusResponse
 

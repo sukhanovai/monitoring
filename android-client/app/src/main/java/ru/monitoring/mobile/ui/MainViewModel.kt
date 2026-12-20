@@ -1206,10 +1206,13 @@ class MainViewModel(
     fun setServerNameInput(value: String) { state = state.copy(serverNameInput = value) }
     fun setServerTypeInput(value: String) { state = state.copy(serverTypeInput = value) }
     fun setServerTimeoutInput(value: String) { state = state.copy(serverTimeoutInput = value) }
+    suspend fun objectSettings(action: String) = currentApi().objectSettings(ControlActionRequest(action))
+
     fun setThemeMode(value: String) {
-        val normalized = if (value.lowercase() == "light") "light" else "dark"
+        val normalized = value.lowercase()
+        if (normalized !in setOf("dark", "light", "system") || normalized == state.themeMode) return
         preferences.themeMode = normalized
-        state = state.copy(themeMode = normalized, message = "Тема: ${if (normalized == "dark") "темная" else "светлая"}")
+        state = state.copy(themeMode = normalized)
     }
     fun setMorningReportNotificationsEnabled(value: Boolean) {
         preferences.morningReportNotificationsEnabled = value
