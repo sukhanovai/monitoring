@@ -180,6 +180,128 @@ def test_stock_conflict(setup):
     assert ui.stock_config() == {"resources": []}
 
 
+def test_archive_preview(setup, tmp_path):
+    page = walk(
+        send(),
+        "Поставщики",
+        "Добавить",
+        "Файл",
+        "=New",
+        "=https://example.org/a",
+        "csv",
+        *["Оставить"] * 7,
+        "Сравнить",
+        "Подтвердить",
+    )
+    cfg = ui.stock_config()
+    source = cfg["download"]["sources"][0]
+    cfg["download"]["archive_dir"] = str(tmp_path)
+    ui.stock_file().write_text(json.dumps(cfg), encoding="utf-8")
+    page = walk(page, "Поставщики", "New", "Просмотр")
+    assert "пока нет" in page["text"]
+    prefix = source["output_name"][:-4]
+    for year in [2026, 2025]:
+        (tmp_path / f"{prefix}_{year}-01-01_06-00-00.csv").write_text(
+            "Артикул;Наименование;Доступно\nA;Товар;20\nB;;10\n", encoding="utf-8"
+        )
+    page = step(page, "Просмотр")
+    assert "2026-01-01" in page["text"]
+    page = walk(page, "Количество", "3 · Доступно", "Проверка заполненности", "2 · Наименование")
+    assert "A · 20" in page["text"] and "пустая колонка фильтра" in page["text"]
+    assert ui.stock_config() == cfg
+    walk(page, "К параметрам", "Сравнить", "Подтвердить")
+    variant = ui.stock_config()["processing"]["rules"][0]["variants"][0]
+    assert variant["data_columns"] == [3]
+    assert variant["extra_filter_col"] == 2
+
+
+def test_download_dry_run(setup, monkeypatch):
+    from extensions import supplier_stock_files as stock
+    from lib.supplier_trial import PublicReader
+
+    data = "Отчёт;;\nКод;Название;Количество\nA;Товар;9\nB;Другой;0\nC;Товар;2\n"
+    monkeypatch.setattr(PublicReader, "read", lambda *a: data.encode())
+    monkeypatch.setattr(stock, "_write_output_file", lambda *a: pytest.fail("unexpected write"))
+    monkeypatch.setattr(
+        stock, "_transfer_processed_outputs", lambda *a: pytest.fail("unexpected transfer")
+    )
+    page = walk(
+        send(),
+        "Поставщики",
+        "Добавить",
+        "Файл",
+        "=New",
+        "=https://example.org/a.csv",
+        "csv",
+        "Скачать пробу",
+        "Применить предложение",
+        "Пробная обработка",
+    )
+    assert "A · 9" in page["text"] and "C · 2" in page["text"]
+    assert "исключено значений 1" in page["text"]
+    assert not ui.stock_file().exists()
+    page = walk(page, "К параметрам", "Сравнить")
+    assert "Первая строка товаров · — → 3" in page["text"]
+    assert not ui.stock_file().exists()
+
+
+def test_directory_read_only(tmp_path):
+    from lib.supplier_trial import check_directories
+
+    cfg = {"resources": [dict(name="Store", unc_path=str(tmp_path), password="secret")]}
+    draft = {"kind": "download", "values": {"upload_subdir": "Stock"}}
+    text = check_directories(cfg, draft)
+    assert "недоступен" in text and "secret" not in text
+    assert not list(tmp_path.iterdir())
+    (tmp_path / "Stock").mkdir()
+    assert "чтение доступно" in check_directories(cfg, draft)
+    assert not list((tmp_path / "Stock").iterdir())
+
+
+def test_ambiguous_warehouse():
+    from lib.supplier_preview import suggest
+
+    headers = {1: "Артикул", 3: "Номенклатура", 6: "Москва / Доступно", 7: "Итого / Доступно"}
+    rows = [[], ["Группа", "", "", "", "", "30"], ["A", "", "Товар", "", "", "20"]]
+    result = suggest(headers, rows, 0, {"quantity": "6, 6", "article_col": "1", "data_row": "2"})
+    assert result == {"data_row": "3"}
+
+
+def test_trial_rejects_nonpublic(monkeypatch):
+    from lib import supplier_trial as trial
+
+    monkeypatch.setattr(
+        trial.socket, "getaddrinfo", lambda *a, **kw: [(None, None, None, None, ("127.0.0.1", 80))]
+    )
+    monkeypatch.setattr(
+        trial.socket, "create_connection", lambda *a: pytest.fail("unexpected connection")
+    )
+    with pytest.raises(ValueError):
+        trial.PublicReader().read("http://example.org/a.csv")
+
+
+def test_stale_download(setup, monkeypatch):
+    from lib import supplier_trial
+
+    def concurrent(values):
+        walk(send(), "Отменить")
+        return "sample", [["Code"]]
+
+    monkeypatch.setattr(supplier_trial, "download_sample", concurrent)
+    page = walk(
+        send(),
+        "Поставщики",
+        "Добавить",
+        "Файл",
+        "=New",
+        "=https://example.org/a.csv",
+        "csv",
+        "Скачать пробу",
+    )
+    assert "Результат отброшен" in page["text"]
+    assert not ui.stock_file().exists()
+
+
 def test_web(setup, monkeypatch):
     pytest.importorskip("flask")
     from core import users

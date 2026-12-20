@@ -1,11 +1,11 @@
 """
 /bot/handlers/settings_handlers/windows_creds.py
-Server Monitoring System v9.0.17
+Server Monitoring System v9.0.18
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Windows credentials input handler (PR7f серии оптимизации).
 Система мониторинга серверов
-Версия: 9.0.17
+Версия: 9.0.18
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Выделено из bot/handlers/settings_handlers/_legacy.py. Имена
