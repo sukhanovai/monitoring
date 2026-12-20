@@ -1,11 +1,11 @@
 """
 /bot/handlers/ids_cert_handlers.py
-Server Monitoring System v9.0.18
+Server Monitoring System v9.0.19
 Copyright (c) 2025 Aleksandr Sukhanov
 License: MIT
 Telegram handlers for the IDS / mail certificate monitor extension
 Система мониторинга серверов
-Версия: 9.0.18
+Версия: 9.0.19
 Автор: Александр Суханов (c)
 Лицензия: MIT
 Telegram-обработчики расширения IDS и сертификата почты: статус, журнал,

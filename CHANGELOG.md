@@ -1,3 +1,9 @@
+## [9.0.19] - 2026-12-21
+
+### Added
+- RU: Центр остатков в четырёх интерфейсах показывает ход сбора и историю этапов. Администратор может подтвердить повторную загрузку одного включённого источника через службу мониторинга.
+- EN: Supplier center across all four interfaces with collection progress, stage history and confirmed retries for a single enabled download source through the monitoring service.
+
 ## [9.0.18] - 2026-12-20
 
 ### Added

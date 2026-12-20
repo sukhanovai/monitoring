@@ -306,6 +306,15 @@ def test_telegram_can_manage_combined_export_schedule_and_directories(monkeypatc
 
 
 def test_combined_export_restores_final_files_from_existing_reports(tmp_path, monkeypatch):
+    # This test emulates Linux with an unmounted SMB share. Windows Path.is_file()
+    # would otherwise access the real network before reaching the fake SMB reader.
+    original_is_file = Path.is_file
+    remote_file = Path("//storage/share/mail/from-mail.csv")
+
+    def local_file_exists(path):
+        return False if path == remote_file else original_is_file(path)
+
+    monkeypatch.setattr(Path, "is_file", local_file_exists)
     monkeypatch.setattr(stock, "_COMBINED_STOCK_DB", tmp_path / "combined.db")
     monkeypatch.setattr(stock, "os", SimpleNamespace(name="posix"))
     monkeypatch.setattr(stock, "_resolve_smbclient_path", lambda config: "smbclient")

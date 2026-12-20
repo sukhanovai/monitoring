@@ -361,6 +361,10 @@ def save_supplier(d):
 
 
 def screen(d):
+    if d.get("step") == "center":
+        from lib.supplier_center import center_screen
+
+        return center_screen(d)
     if d.get("step") == "result":
         buttons = [("К параметрам", "summary")]
         if d.get("sample"):
@@ -382,7 +386,7 @@ def screen(d):
     if step == "home":
         return (
             "Серверы и поставщики\nВыберите раздел, чтобы добавить объект или изменить существующий. Черновик хранится сутки.",
-            [("Серверы", "server"), ("Поставщики", "stock")],
+            [("Серверы", "server"), ("Поставщики", "stock"), ("Центр остатков", "center")],
             False,
         )
     if step == "list":
@@ -606,7 +610,11 @@ def _session(actor, command, source):
                     action = d["actions"][code]
                 else:
                     raise ValueError("Шаг устарел. Используйте актуальные кнопки.")
-                if action in ("download_sample", "directories", "preview", "dry_run"):
+                if action == "center" or (d.get("step") == "center" and action != "cancel"):
+                    from lib.supplier_center import navigate
+
+                    note = navigate(d, action, owner)
+                elif action in ("download_sample", "directories", "preview", "dry_run"):
                     # Network and workbook reads must not block other administrators.
                     db.commit()
                     try:
